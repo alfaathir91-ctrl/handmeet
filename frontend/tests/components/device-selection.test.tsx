@@ -1,11 +1,8 @@
-import { afterAll, afterEach, expect, mock, test } from 'bun:test';
+import { afterEach, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-const originals = await Promise.all(['@tauri-apps/api/core', '@tauri-apps/api/event', '../../src/lib/analytics', '../../src/components/ui/tooltip', '../../src/components/ui/select'].map(async path =>
-  [path, { ...await import(path) }] as const));
-afterAll(() => { for (const [path, exports] of originals) mock.module(path, () => exports); });
+import { resetPlatformForTesting, setPlatformForTesting } from '../../src/platform';
+import { createFakePlatform, type FakePlatformHarness } from '../helpers/fake-platform';
 
-mock.module('@tauri-apps/api/core', () => ({ invoke: mock(async () => []) }));
-mock.module('@tauri-apps/api/event', () => ({ listen: mock(async () => () => {}) }));
 mock.module('../../src/lib/analytics', () => ({ default: { track: async () => {} } }));
 mock.module('../../src/components/ui/tooltip', () => ({ Tooltip: ({ children }: any) => <div>{children}</div>, TooltipTrigger: ({ children }: any) => <div>{children}</div>, TooltipContent: ({ children }: any) => <div>{children}</div> }));
 mock.module('../../src/components/ui/select', () => ({
@@ -16,13 +13,31 @@ mock.module('../../src/components/ui/select', () => ({
   SelectValue: () => <span />,
 }));
 const { DeviceSelection } = await import('../../src/components/DeviceSelection');
+
 let renderer: ReactTestRenderer | undefined;
+let harness: FakePlatformHarness | undefined;
+
+function setUpPlatform(): void {
+  harness = createFakePlatform();
+  harness.onInvoke((command) => {
+    if (command === 'get_audio_devices') return [];
+    if (command === 'get_audio_backend_info') return [];
+    if (command === 'get_current_audio_backend') return 'coreaudio';
+    return undefined;
+  });
+  setPlatformForTesting(harness.platform);
+}
+
 afterEach(async () => {
   if (renderer) await act(async () => renderer!.unmount());
-  Reflect.deleteProperty(globalThis, 'window');
+  renderer = undefined;
+  harness?.restore();
+  harness = undefined;
+  resetPlatformForTesting();
 });
+
 test('recording device settings render after loading without OS plugin internals', async () => {
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  setUpPlatform();
   await act(async () => {
     renderer = create(<DeviceSelection selectedDevices={{ micDevice: null, systemDevice: null }} onDeviceChange={() => {}} />);
   });
@@ -30,7 +45,7 @@ test('recording device settings render after loading without OS plugin internals
 });
 
 test('unavailable saved selections remain selected without resetting preferences', async () => {
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  setUpPlatform();
   const changed = mock(() => {});
   await act(async () => {
     renderer = create(<DeviceSelection selectedDevices={{ micDevice: 'Old Mic (input)', systemDevice: null }} onDeviceChange={changed} />);

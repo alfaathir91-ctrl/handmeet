@@ -3,7 +3,7 @@ import { MeetingSummary, Transcript } from '@/types';
 import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
 import { toast } from 'sonner';
 import Analytics from '@/lib/analytics';
-import { invoke as invokeTauri } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { hasVisibleSummaryContent } from '@/lib/summary-content';
 
 interface UseCopyOperationsProps {
@@ -27,12 +27,10 @@ export function useCopyOperations({
     try {
       console.log('📊 Fetching all transcripts for copying:', meetingId);
 
+      const platform = await getPlatform();
+
       // First, get total count by fetching first page
-      const firstPage = await invokeTauri('api_get_meeting_transcripts', {
-        meetingId,
-        limit: 1,
-        offset: 0,
-      }) as { transcripts: Transcript[]; total_count: number; has_more: boolean };
+      const firstPage = await platform.meetings.getTranscriptsPage(meetingId, 1, 0);
 
       const totalCount = firstPage.total_count;
       console.log(`📊 Total transcripts in database: ${totalCount}`);
@@ -42,11 +40,7 @@ export function useCopyOperations({
       }
 
       // Fetch all transcripts in one call
-      const allData = await invokeTauri('api_get_meeting_transcripts', {
-        meetingId,
-        limit: totalCount,
-        offset: 0,
-      }) as { transcripts: Transcript[]; total_count: number; has_more: boolean };
+      const allData = await platform.meetings.getTranscriptsPage(meetingId, totalCount, 0);
 
       console.log(`✅ Fetched ${allData.transcripts.length} transcripts from database for copying`);
       return allData.transcripts;

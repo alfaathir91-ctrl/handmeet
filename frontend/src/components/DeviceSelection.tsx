@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { getPlatform } from '@/platform';
+import type { AudioLevelData, AudioLevelUpdate } from '@/types/platform';
 import { RefreshCw, Mic, Speaker, CircleHelp } from 'lucide-react';
 import { AudioLevelMeter, CompactAudioLevelMeter } from './AudioLevelMeter';
 import { AudioBackendSelector } from './AudioBackendSelector';
@@ -20,19 +20,7 @@ import {
 } from '@/lib/audioDevices';
 
 export type { AudioDevice, SelectedDevices };
-
-export interface AudioLevelData {
-  device_name: string;
-  device_type: string;
-  rms_level: number;
-  peak_level: number;
-  is_active: boolean;
-}
-
-export interface AudioLevelUpdate {
-  timestamp: number;
-  levels: AudioLevelData[];
-}
+export type { AudioLevelData, AudioLevelUpdate };
 
 interface DeviceSelectionProps {
   selectedDevices: SelectedDevices;
@@ -76,12 +64,14 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
 
   // Set up audio level event listener
   useEffect(() => {
+    let disposed = false;
     let unlisten: (() => void) | undefined;
 
     const setupAudioLevelListener = async () => {
       try {
-        unlisten = await listen<AudioLevelUpdate>('audio-levels', (event) => {
-          const levelUpdate = event.payload;
+        const platform = await getPlatform();
+        if (disposed) return;
+        const stop = await platform.audio.onAudioLevels((levelUpdate: AudioLevelUpdate) => {
           const newLevels = new Map<string, AudioLevelData>();
 
           levelUpdate.levels.forEach(level => {
@@ -90,6 +80,11 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
 
           setAudioLevels(newLevels);
         });
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
       } catch (err) {
         console.error('Failed to setup audio level listener:', err);
       }
@@ -99,6 +94,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
 
     // Cleanup function
     return () => {
+      disposed = true;
       if (unlisten) {
         unlisten();
       }
@@ -191,7 +187,8 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
         return;
       }
 
-      await invoke('start_audio_level_monitoring', { deviceNames });
+      const platform = await getPlatform();
+      await platform.audio.startLevelMonitoring(deviceNames);
       setIsMonitoring(true);
       setShowLevels(true);
       console.log('Started audio level monitoring for input devices:', deviceNames);
@@ -204,7 +201,8 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
   // Stop audio level monitoring
   const stopAudioLevelMonitoring = async () => {
     try {
-      await invoke('stop_audio_level_monitoring');
+      const platform = await getPlatform();
+      await platform.audio.stopLevelMonitoring();
       setIsMonitoring(false);
       setAudioLevels(new Map());
       console.log('Stopped audio level monitoring');

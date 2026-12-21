@@ -1,11 +1,10 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import { X, Download, Check, Loader2, ArrowBigDownDash } from 'lucide-react';
 import { getDownloadTotalMb } from '@/lib/onboarding-summary-model';
-import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
 
 interface DownloadProgress {
   modelName: string;
@@ -222,122 +221,159 @@ export function useDownloadProgressToast() {
 
   // Listen to Parakeet download events
   useEffect(() => {
-    const unlistenProgress = listen<ParakeetDownloadProgressEvent>(
-      'parakeet-model-download-progress',
-      (event) => {
-        const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
-        const downloadData: DownloadProgress = {
-          modelName,
-          displayName: 'Transcription Model (Parakeet)',
-          progress,
-          downloadedMb: downloaded_mb ?? 0,
-          totalMb: total_mb ?? 670,
-          speedMbps: speed_mbps ?? 0,
-          status: status === 'cancelled'
-            ? 'cancelled'
-            : status === 'completed'
-              ? 'completed'
-              : 'downloading',
-        };
+    let disposed = false;
+    let unsubscribers: Array<() => void> = [];
+    const pending: Array<Promise<() => void>> = [];
 
-        updateDownload(modelName, downloadData);
-        if (downloadData.status === 'cancelled') {
-          cleanupDownload(modelName, 6000);
+    const setupListeners = async () => {
+      try {
+        const platform = await getPlatform();
+        if (disposed) return;
+
+        pending.push(
+          platform.models.onParakeetDownloadProgress((event) => {
+            const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event;
+            const downloadData: DownloadProgress = {
+              modelName,
+              displayName: 'Transcription Model (Parakeet)',
+              progress,
+              downloadedMb: downloaded_mb ?? 0,
+              totalMb: total_mb ?? 670,
+              speedMbps: speed_mbps ?? 0,
+              status: status === 'cancelled'
+                ? 'cancelled'
+                : status === 'completed'
+                  ? 'completed'
+                  : 'downloading',
+            };
+
+            updateDownload(modelName, downloadData);
+            if (downloadData.status === 'cancelled') {
+              cleanupDownload(modelName, 6000);
+            }
+          })
+        );
+
+        pending.push(
+          platform.models.onParakeetDownloadComplete((event) => {
+            const { modelName } = event;
+            const downloadData: DownloadProgress = {
+              modelName,
+              displayName: 'Transcription Model (Parakeet)',
+              progress: 100,
+              downloadedMb: 670,
+              totalMb: 670,
+              speedMbps: 0,
+              status: 'completed',
+            };
+            updateDownload(modelName, downloadData);
+            // Clean up after 4 seconds (completion toast duration is 3s + 1s buffer)
+            cleanupDownload(modelName, 4000);
+          })
+        );
+
+        pending.push(
+          platform.models.onParakeetDownloadError((event) => {
+            const { modelName, error } = event;
+            const downloadData: DownloadProgress = {
+              modelName,
+              displayName: 'Transcription Model (Parakeet)',
+              progress: 0,
+              downloadedMb: 0,
+              totalMb: 670,
+              speedMbps: 0,
+              status: 'error',
+              error: categorizeError(error),
+            };
+            updateDownload(modelName, downloadData);
+            // Clean up after 11 seconds (error toast duration is 10s + 1s buffer)
+            cleanupDownload(modelName, 11000);
+          })
+        );
+
+        const results = await Promise.allSettled(pending);
+        const registered = results.flatMap((result) => {
+          if (result.status === 'fulfilled') return [result.value];
+          console.error('[DownloadProgressToast] Failed to register Parakeet listener:', result.reason);
+          return [];
+        });
+
+        if (disposed) {
+          registered.forEach((unlisten) => unlisten());
+          return;
         }
+        unsubscribers = registered;
+      } catch (error) {
+        console.error('[DownloadProgressToast] Failed to set up Parakeet listeners:', error);
       }
-    );
+    };
 
-    const unlistenComplete = listen<{ modelName: string }>(
-      'parakeet-model-download-complete',
-      (event) => {
-        const { modelName } = event.payload;
-        const downloadData: DownloadProgress = {
-          modelName,
-          displayName: 'Transcription Model (Parakeet)',
-          progress: 100,
-          downloadedMb: 670,
-          totalMb: 670,
-          speedMbps: 0,
-          status: 'completed',
-        };
-        updateDownload(modelName, downloadData);
-        // Clean up after 4 seconds (completion toast duration is 3s + 1s buffer)
-        cleanupDownload(modelName, 4000);
-      }
-    );
-
-    const unlistenError = listen<{ modelName: string; error: string }>(
-      'parakeet-model-download-error',
-      (event) => {
-        const { modelName, error } = event.payload;
-        const downloadData: DownloadProgress = {
-          modelName,
-          displayName: 'Transcription Model (Parakeet)',
-          progress: 0,
-          downloadedMb: 0,
-          totalMb: 670,
-          speedMbps: 0,
-          status: 'error',
-          error: categorizeError(error),
-        };
-        updateDownload(modelName, downloadData);
-        // Clean up after 11 seconds (error toast duration is 10s + 1s buffer)
-        cleanupDownload(modelName, 11000);
-      }
-    );
+    setupListeners();
 
     return () => {
-      unlistenProgress.then((fn) => fn());
-      unlistenComplete.then((fn) => fn());
-      unlistenError.then((fn) => fn());
+      disposed = true;
+      unsubscribers.forEach((unlisten) => unlisten());
     };
   }, [updateDownload, cleanupDownload]);
 
   // Listen to Built-in AI summary model download events
   useEffect(() => {
-    const unlisten = listen<{
-      model: string;
-      progress: number;
-      downloaded_mb?: number;
-      total_mb?: number;
-      speed_mbps?: number;
-      status: string;
-      error?: string;
-    }>('builtin-ai-download-progress', (event) => {
-      const { model, progress, downloaded_mb, total_mb, speed_mbps, status, error } = event.payload;
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
 
-      const downloadData: DownloadProgress = {
-        modelName: model,
-        displayName: `Summary Model (${model})`,
-        progress: progress ?? 0,
-        downloadedMb: downloaded_mb ?? 0,
-        totalMb: getDownloadTotalMb(total_mb, model),
-        speedMbps: speed_mbps ?? 0,
-        unitLabel: 'MiB',
-        status: status === 'completed' || progress >= 100
-          ? 'completed'
-          : status === 'cancelled'
-            ? 'cancelled'
-            : status === 'error'
-              ? 'error'
-              : 'downloading',
-        error: status === 'error' ? categorizeError(error || 'Download failed') : undefined,
-      };
+    const setupListener = async () => {
+      try {
+        const platform = await getPlatform();
+        if (disposed) return;
+        const unlisten = await platform.models.onBuiltInAiDownloadProgress((event) => {
+          const { model, progress, downloaded_mb, total_mb, speed_mbps, status, error } = event;
 
-      updateDownload(model, downloadData);
+          const downloadData: DownloadProgress = {
+            modelName: model,
+            displayName: `Summary Model (${model})`,
+            progress: progress ?? 0,
+            downloadedMb: downloaded_mb ?? 0,
+            totalMb: getDownloadTotalMb(total_mb, model),
+            speedMbps: speed_mbps ?? 0,
+            unitLabel: 'MiB',
+            status: status === 'completed' || progress >= 100
+              ? 'completed'
+              : status === 'cancelled'
+                ? 'cancelled'
+                : status === 'error'
+                  ? 'error'
+                  : 'downloading',
+            error: status === 'error' ? categorizeError(error || 'Download failed') : undefined,
+          };
 
-      // Clean up finished downloads after delay to prevent endless toasts
-      if (downloadData.status === 'completed') {
-        cleanupDownload(model, 4000);  // 3s toast + 1s buffer
-      } else if (downloadData.status === 'error') {
-        cleanupDownload(model, 11000); // 10s toast + 1s buffer
-      } else if (downloadData.status === 'cancelled') {
-        cleanupDownload(model, 6000);  // 5s toast + 1s buffer
+          updateDownload(model, downloadData);
+
+          // Clean up finished downloads after delay to prevent endless toasts
+          if (downloadData.status === 'completed') {
+            cleanupDownload(model, 4000);  // 3s toast + 1s buffer
+          } else if (downloadData.status === 'error') {
+            cleanupDownload(model, 11000); // 10s toast + 1s buffer
+          } else if (downloadData.status === 'cancelled') {
+            cleanupDownload(model, 6000);  // 5s toast + 1s buffer
+          }
+        });
+        if (disposed) {
+          unlisten();
+        } else {
+          unsubscribe = unlisten;
+        }
+      } catch (error) {
+        console.error('[DownloadProgressToast] Failed to set up built-in AI listener:', error);
       }
-    });
+    };
+
+    setupListener();
 
     return () => {
-      unlisten.then((fn) => fn());
+      disposed = true;
+      if (unsubscribe) {
+        unsubscribe();
+      }
     };
   }, [updateDownload, cleanupDownload]);
 

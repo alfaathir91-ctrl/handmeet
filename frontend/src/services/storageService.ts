@@ -1,28 +1,19 @@
 /**
  * Storage Service
  *
- * Handles all meeting storage and retrieval Tauri backend calls (SQLite persistence).
+ * Handles all meeting storage and retrieval calls through the platform adapter.
  * Pure 1-to-1 wrapper - no error handling changes, exact same behavior as direct invoke calls.
  */
 
-import { invoke } from '@tauri-apps/api/core';
-import { Transcript } from '@/types';
+import { getPlatform } from '@/platform';
+import type { Transcript } from '@/types';
+import type {
+  Meeting,
+  SaveTranscriptRequest as SaveMeetingRequest,
+  SaveTranscriptResponse as SaveMeetingResponse,
+} from '@/types/platform';
 
-export interface SaveMeetingRequest {
-  meetingTitle: string;
-  transcripts: Transcript[];
-  folderPath: string | null;
-}
-
-export interface SaveMeetingResponse {
-  meeting_id: string;
-}
-
-export interface Meeting {
-  id: string;
-  title: string;
-  [key: string]: any; // Allow additional properties from backend
-}
+export type { Meeting, SaveMeetingRequest, SaveMeetingResponse };
 
 /**
  * Storage Service
@@ -41,7 +32,8 @@ export class StorageService {
     transcripts: Transcript[],
     folderPath: string | null
   ): Promise<SaveMeetingResponse> {
-    return invoke<SaveMeetingResponse>('api_save_transcript', {
+    const platform = await getPlatform();
+    return platform.meetings.saveTranscript({
       meetingTitle,
       transcripts,
       folderPath,
@@ -54,7 +46,8 @@ export class StorageService {
    * @returns Promise with meeting details
    */
   async getMeeting(meetingId: string): Promise<Meeting> {
-    return invoke<Meeting>('api_get_meeting', { meetingId });
+    const platform = await getPlatform();
+    return platform.meetings.get(meetingId);
   }
 
   /**
@@ -62,7 +55,8 @@ export class StorageService {
    * @returns Promise with array of meetings
    */
   async getMeetings(): Promise<Meeting[]> {
-    return invoke<Meeting[]>('api_get_meetings');
+    const platform = await getPlatform();
+    return platform.meetings.list();
   }
 }
 

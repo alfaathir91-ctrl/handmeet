@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterAll, afterEach, expect, mock, setSystemTime, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, mock, setSystemTime, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 // Load originals before mocking, then load consumers after their native/UI boundaries are mocked.
@@ -20,10 +20,19 @@ const invoke = mock(async (command: string) => {
   if (command === 'api_get_meetings') return [];
   throw new Error(`Unexpected command: ${command}`);
 });
-mock.module('@tauri-apps/api/core', () => ({
-  convertFileSrc: (path: string) => `asset://localhost${path}`,
-  invoke,
-}));
+mock.module('@tauri-apps/api/core', () => ({ invoke, transformCallback: () => 0 }));
+// convertFileSrc is a synchronous platform helper backed by the runtime internals.
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+beforeEach(() => {
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      __TAURI_INTERNALS__: {
+        convertFileSrc: (path: string) => `asset://localhost${path}`,
+      },
+    },
+  });
+});
 const Container = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
 mock.module('../../src/components/ui/dialog', () => ({
   Dialog: Container, DialogContent: Container, DialogTitle: Container, DialogTrigger: Container,
@@ -39,10 +48,18 @@ mock.module('../../src/contexts/RecordingStateContext', () => ({
 mock.module('../../src/lib/analytics', () => ({ default: { trackBackendConnection() {} } }));
 const { default: Logo } = await import('../../src/components/Logo');
 const { SidebarProvider, useSidebar } = await import('../../src/components/Sidebar/SidebarProvider');
+const { resetPlatformForTesting } = await import('../../src/platform');
 
 function SidebarLogo() {
   const { doodlePath, doodleDate } = useSidebar();
   return <Logo isCollapsed doodlePath={doodlePath} doodleDate={doodleDate} />;
+}
+
+/** Flush the async getPlatform -> doodleSync -> setState chain. */
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 let renderer: ReactTestRenderer | undefined;
@@ -51,8 +68,11 @@ afterEach(async () => {
   if (renderer) await act(async () => renderer!.unmount());
   renderer = undefined;
   setSystemTime();
+  resetPlatformForTesting();
   if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
   else Reflect.deleteProperty(globalThis, 'document');
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
 });
 
 test('collapsed logo uses the bundled pencil without a doodle', async () => {
@@ -92,6 +112,7 @@ for (const failedYesterday of [false, true]) {
     readDoodle = async () => '/tmp/doodle.png';
     invoke.mockClear();
     await act(async () => { renderer = create(<SidebarProvider><SidebarLogo /></SidebarProvider>); });
+    await settle();
     expect(renderer!.root.findByType('img').props.src).toBe('asset://localhost/tmp/doodle.png?d=2026-11-09');
     if (failedYesterday) await act(async () => renderer!.root.findByType('img').props.onError());
     const previousSrc = renderer!.root.findByType('img').props.src;

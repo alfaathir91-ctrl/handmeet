@@ -1,8 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { getPlatform } from '@/platform';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { cn } from '@/lib/utils';
@@ -50,7 +49,8 @@ export function BuiltInModelManager({
   const fetchModels = async () => {
     try {
       setIsLoading(true);
-      const data = (await invoke('builtin_ai_list_models')) as ModelInfo[];
+      const platform = await getPlatform();
+      const data = (await platform.models.builtinAi.listModels()) as unknown as ModelInfo[];
       setModels(data);
 
       // Auto-select first available model if none selected
@@ -76,10 +76,13 @@ export function BuiltInModelManager({
   // Listen for download progress events
   useEffect(() => {
     let unlisten: (() => void) | undefined;
+    let cancelled = false;
 
     const setupListener = async () => {
-      unlisten = await listen('builtin-ai-download-progress', (event: any) => {
-        const { model, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
+      const platform = await getPlatform();
+      if (cancelled) return;
+      const unsubscribe = await platform.models.onBuiltInAiDownloadProgress((event) => {
+        const { model, progress, downloaded_mb, total_mb, speed_mbps, status } = event;
 
         // Update percentage progress
         setDownloadProgress((prev) => ({
@@ -187,11 +190,19 @@ export function BuiltInModelManager({
           // Don't call fetchModels() - it would overwrite error status with not_downloaded
         }
       });
+      if (cancelled) {
+        unsubscribe();
+      } else {
+        unlisten = unsubscribe;
+      }
     };
 
-    setupListener();
+    setupListener().catch((error) => {
+      console.error('Failed to set up built-in AI download listener:', error);
+    });
 
     return () => {
+      cancelled = true;
       if (unlisten) {
         unlisten();
       }
@@ -203,7 +214,8 @@ export function BuiltInModelManager({
       // Optimistically add to downloadingModels for immediate UI feedback
       setDownloadingModels((prev) => new Set([...prev, modelName]));
 
-      await invoke('builtin_ai_download_model', { modelName });
+      const platform = await getPlatform();
+      await platform.models.builtinAi.downloadModel(modelName);
     } catch (error) {
       console.error('Failed to download model:', error);
 
@@ -231,7 +243,8 @@ export function BuiltInModelManager({
 
   const cancelDownload = async (modelName: string) => {
     try {
-      await invoke('builtin_ai_cancel_download', { modelName });
+      const platform = await getPlatform();
+      await platform.models.builtinAi.cancelDownload(modelName);
       toast.info(`Download of ${modelName} cancelled`);
       setDownloadingModels((prev) => {
         const newSet = new Set(prev);
@@ -245,7 +258,8 @@ export function BuiltInModelManager({
 
   const deleteModel = async (modelName: string) => {
     try {
-      await invoke('builtin_ai_delete_model', { modelName });
+      const platform = await getPlatform();
+      await platform.models.builtinAi.deleteModel(modelName);
       toast.success(`Model ${modelName} deleted`);
       fetchModels();
     } catch (error) {

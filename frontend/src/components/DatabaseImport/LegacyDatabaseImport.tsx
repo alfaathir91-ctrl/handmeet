@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Loader2, FolderOpen, Database, CheckCircle2, XCircle } from 'lucide-react';
@@ -24,7 +24,8 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
       setImportState('selecting');
 
       // Open file picker
-      const selectedPath = await invoke<string | null>('select_legacy_database_path');
+      const platform = await getPlatform();
+      const selectedPath = await platform.database.selectLegacyDatabasePath();
 
       if (!selectedPath) {
         setImportState('idle');
@@ -34,9 +35,7 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
       setImportState('detecting');
 
       // Detect database from selected path
-      const dbPath = await invoke<string | null>('detect_legacy_database', {
-        selectedPath,
-      });
+      const dbPath = await platform.database.detectLegacyDatabase(selectedPath);
 
       if (dbPath) {
         setDetectedPath(dbPath);
@@ -61,9 +60,8 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
     try {
       setImportState('importing');
 
-      await invoke('import_and_initialize_database', {
-        legacyDbPath: detectedPath,
-      });
+      const platform = await getPlatform();
+      await platform.database.importAndInitializeDatabase(detectedPath);
 
       setImportState('success');
       toast.success('Database imported successfully! Reloading...');
@@ -85,7 +83,8 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
     try {
       setImportState('importing');
 
-      await invoke('initialize_fresh_database');
+      const platform = await getPlatform();
+      await platform.database.initializeFreshDatabase();
 
       setImportState('success');
       toast.success('Database initialized successfully! Starting app...');

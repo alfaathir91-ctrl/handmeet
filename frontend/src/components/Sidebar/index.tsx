@@ -10,7 +10,7 @@ import { ModelConfig } from '@/components/ModelSettingsModal';
 import { SettingTabs } from '../SettingTabs';
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import Analytics from '@/lib/analytics';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
@@ -117,14 +117,13 @@ const Sidebar: React.FC = () => {
       }
 
       try {
-        const data = await invoke('api_get_model_config') as any;
+        const platform = await getPlatform();
+        const data = await platform.settings.getModelConfig() as any;
         if (data && data.provider !== null) {
           // Fetch API key if not included and provider requires it
           if (data.provider !== 'ollama' && !data.apiKey) {
             try {
-              const apiKeyData = await invoke('api_get_api_key', {
-                provider: data.provider
-              }) as string;
+              const apiKeyData = await platform.settings.getApiKey(data.provider) as string;
               data.apiKey = apiKeyData;
             } catch (err) {
               console.error('Failed to fetch API key:', err);
@@ -151,7 +150,8 @@ const Sidebar: React.FC = () => {
       }
 
       try {
-        const data = await invoke('api_get_transcript_config') as any;
+        const platform = await getPlatform();
+        const data = await platform.settings.getTranscriptConfig() as any;
         if (data && data.provider !== null) {
           setTranscriptModelConfig(data);
         }
@@ -164,20 +164,33 @@ const Sidebar: React.FC = () => {
 
   // Listen for model config updates from other components
   useEffect(() => {
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+
     const setupListener = async () => {
-      const { listen } = await import('@tauri-apps/api/event');
-      const unlisten = await listen<ModelConfig>('model-config-updated', (event) => {
-        console.log('Sidebar received model-config-updated event:', event.payload);
-        setModelConfig(event.payload);
+      const platform = await getPlatform();
+      const unlisten = await platform.settings.onModelConfigUpdated((config) => {
+        console.log('Sidebar received model-config-updated event:', config);
+        setModelConfig(config);
       });
 
       return unlisten;
     };
 
-    let cleanup: (() => void) | undefined;
-    setupListener().then(fn => cleanup = fn);
+    setupListener()
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          cleanup = fn;
+        }
+      })
+      .catch((error) => {
+        console.error('Sidebar failed to set up model-config-updated listener:', error);
+      });
 
     return () => {
+      cancelled = true;
       cleanup?.();
     };
   }, []);
@@ -187,7 +200,8 @@ const Sidebar: React.FC = () => {
   // Handle model config save
   const handleSaveModelConfig = async (config: ModelConfig) => {
     try {
-      await invoke('api_save_model_config', {
+      const platform = await getPlatform();
+      await platform.settings.saveModelConfig({
         provider: config.provider,
         model: config.model,
         whisperModel: config.whisperModel,
@@ -200,8 +214,7 @@ const Sidebar: React.FC = () => {
       setSettingsSaveSuccess(true);
 
       // Emit event to sync other components
-      const { emit } = await import('@tauri-apps/api/event');
-      await emit('model-config-updated', config);
+      await platform.settings.emitModelConfigUpdated(config);
 
       // Track settings change
       await Analytics.trackSettingsChanged('model_config', `${config.provider}_${config.model}`);
@@ -221,7 +234,8 @@ const Sidebar: React.FC = () => {
       };
       console.log('Saving transcript config with payload:', payload);
 
-      await invoke('api_save_transcript_config', {
+      const platform = await getPlatform();
+      await platform.settings.saveTranscriptConfig({
         provider: payload.provider,
         model: payload.model,
         apiKey: payload.apiKey,
@@ -327,10 +341,8 @@ const Sidebar: React.FC = () => {
     };
 
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('api_delete_meeting', {
-        meetingId: itemId,
-      });
+      const platform = await getPlatform();
+      await platform.meetings.deleteMeeting(itemId);
       console.log('Meeting deleted successfully');
       const updatedMeetings = meetings.filter((m: CurrentMeeting) => m.id !== itemId);
       setMeetings(updatedMeetings);
@@ -386,10 +398,8 @@ const Sidebar: React.FC = () => {
     }
 
     try {
-      await invoke('api_save_meeting_title', {
-        meetingId: meetingId,
-        title: newTitle,
-      });
+      const platform = await getPlatform();
+      await platform.meetings.saveMeetingTitle(meetingId, newTitle);
 
       // Update local state
       const updatedMeetings = meetings.map((m: CurrentMeeting) =>

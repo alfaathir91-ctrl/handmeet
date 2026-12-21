@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { invoke } from '@tauri-apps/api/core';
-import { getVersion } from '@tauri-apps/api/app';
+import { getPlatform } from '@/platform';
 import Image from 'next/image';
 import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch";
 import { UpdateDialog } from "./UpdateDialog";
@@ -18,12 +17,16 @@ export function About() {
 
     useEffect(() => {
         // Get current version on mount
-        getVersion().then(setCurrentVersion).catch(console.error);
+        getPlatform()
+            .then((platform) => platform.system.getAppVersion())
+            .then(setCurrentVersion)
+            .catch(console.error);
     }, []);
 
     const handleContactClick = async () => {
         try {
-            await invoke('open_external_url', { url: 'https://meetily.zackriya.com/#about' });
+            const platform = await getPlatform();
+            await platform.system.openExternalUrl('https://meetily.zackriya.com/#about');
         } catch (error) {
             console.error('Failed to open link:', error);
         }

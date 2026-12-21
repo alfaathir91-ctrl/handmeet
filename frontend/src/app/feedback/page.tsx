@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 
 const cards = [
@@ -40,7 +40,8 @@ const cards = [
 
 async function openExternalLink(url: string) {
   try {
-    await invoke('open_external_url', { url });
+    const platform = await getPlatform();
+    await platform.system.openExternalUrl(url);
   } catch (error) {
     console.error('Failed to open feedback link:', error);
     toast.error('Could not open this link. Please check your default browser and try again.');

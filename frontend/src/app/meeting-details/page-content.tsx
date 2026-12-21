@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import Analytics from '@/lib/analytics';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
@@ -97,7 +97,8 @@ export default function PageContent({
   const handleSaveModelConfig = async (config?: ModelConfig) => {
     if (!config) return;
     try {
-      await invoke('api_save_model_config', {
+      const platform = await getPlatform();
+      await platform.settings.saveModelConfig({
         provider: config.provider,
         model: config.model,
         whisperModel: config.whisperModel,
@@ -106,8 +107,7 @@ export default function PageContent({
       });
 
       // Emit event so ConfigContext and other listeners stay in sync
-      const { emit } = await import('@tauri-apps/api/event');
-      await emit('model-config-updated', config);
+      await platform.settings.emitModelConfigUpdated(config);
 
       toast.success('Model settings saved successfully');
     } catch (error) {

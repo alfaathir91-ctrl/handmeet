@@ -1,30 +1,25 @@
 /**
  * Transcript Service
  *
- * Handles all transcription-related Tauri backend calls and events.
+ * Handles all transcription-related calls and events through the platform adapter.
  * Pure 1-to-1 wrapper - no error handling changes, exact same behavior as direct invoke/listen calls.
  */
 
-import { invoke } from '@tauri-apps/api/core';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
-import { TranscriptUpdate, Transcript } from '@/types';
+import { getPlatform } from '@/platform';
+import type { Transcript, TranscriptUpdate } from '@/types';
+import type {
+  ModelDownloadCompletePayload,
+  TranscriptionErrorPayload,
+  TranscriptionStatus,
+} from '@/types/platform';
 
-export interface TranscriptionStatus {
-  chunks_in_queue: number;
-  is_processing: boolean;
-  last_activity_ms: number;
-}
+export type {
+  ModelDownloadCompletePayload,
+  TranscriptionErrorPayload,
+  TranscriptionStatus,
+};
 
-export interface TranscriptionErrorPayload {
-  error: string;
-  userMessage: string;
-  actionable: boolean;
-  phase: 'startup' | 'active';
-}
-
-export interface ModelDownloadCompletePayload {
-  modelName: string;
-}
+type UnlistenFn = () => void;
 
 /**
  * Transcript Service
@@ -36,7 +31,8 @@ export class TranscriptService {
    * @returns Promise<Transcript[]>
    */
   async getTranscriptHistory(): Promise<Transcript[]> {
-    return invoke<Transcript[]>('get_transcript_history');
+    const platform = await getPlatform();
+    return platform.transcripts.getHistory();
   }
 
   /**
@@ -44,7 +40,8 @@ export class TranscriptService {
    * @returns Promise with transcription status
    */
   async getTranscriptionStatus(): Promise<TranscriptionStatus> {
-    return invoke<TranscriptionStatus>('get_transcription_status');
+    const platform = await getPlatform();
+    return platform.transcripts.getStatus();
   }
 
   // Event Listeners
@@ -55,9 +52,8 @@ export class TranscriptService {
    * @returns Promise that resolves to unlisten function
    */
   async onTranscriptUpdate(callback: (update: TranscriptUpdate) => void): Promise<UnlistenFn> {
-    return listen<TranscriptUpdate>('transcript-update', (event) => {
-      callback(event.payload);
-    });
+    const platform = await getPlatform();
+    return platform.transcripts.onTranscriptUpdate(callback);
   }
 
   /**
@@ -66,7 +62,8 @@ export class TranscriptService {
    * @returns Promise that resolves to unlisten function
    */
   async onTranscriptionComplete(callback: () => void): Promise<UnlistenFn> {
-    return listen('transcription-complete', callback);
+    const platform = await getPlatform();
+    return platform.transcripts.onTranscriptionComplete(callback);
   }
 
   /**
@@ -75,9 +72,8 @@ export class TranscriptService {
    * @returns Promise that resolves to unlisten function
    */
   async onTranscriptionError(callback: (error: TranscriptionErrorPayload) => void): Promise<UnlistenFn> {
-    return listen<TranscriptionErrorPayload>('transcription-error', (event) => {
-      callback(event.payload);
-    });
+    const platform = await getPlatform();
+    return platform.transcripts.onTranscriptionError(callback);
   }
 
   /**
@@ -86,9 +82,8 @@ export class TranscriptService {
    * @returns Promise that resolves to unlisten function
    */
   async onTranscriptError(callback: (error: string) => void): Promise<UnlistenFn> {
-    return listen<string>('transcript-error', (event) => {
-      callback(event.payload);
-    });
+    const platform = await getPlatform();
+    return platform.transcripts.onTranscriptError(callback);
   }
 
   /**
@@ -97,8 +92,9 @@ export class TranscriptService {
    * @returns Promise that resolves to unlisten function
    */
   async onModelDownloadComplete(callback: (modelName: string) => void): Promise<UnlistenFn> {
-    return listen<ModelDownloadCompletePayload>('model-download-complete', (event) => {
-      callback(event.payload.modelName);
+    const platform = await getPlatform();
+    return platform.models.onWhisperDownloadComplete((event) => {
+      callback(event.modelName);
     });
   }
 
@@ -108,8 +104,9 @@ export class TranscriptService {
    * @returns Promise that resolves to unlisten function
    */
   async onParakeetModelDownloadComplete(callback: (modelName: string) => void): Promise<UnlistenFn> {
-    return listen<ModelDownloadCompletePayload>('parakeet-model-download-complete', (event) => {
-      callback(event.payload.modelName);
+    const platform = await getPlatform();
+    return platform.models.onParakeetDownloadComplete((event) => {
+      callback(event.modelName);
     });
   }
 }

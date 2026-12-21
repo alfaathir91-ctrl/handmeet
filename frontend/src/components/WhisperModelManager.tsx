@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { listen } from '@tauri-apps/api/event';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -188,128 +187,159 @@ export function ModelManager({
 
   // Set up event listeners for download progress
   useEffect(() => {
+    let disposed = false;
     let unlistenProgress: (() => void) | null = null;
     let unlistenComplete: (() => void) | null = null;
     let unlistenError: (() => void) | null = null;
 
+    const release = (unlisten: (() => void) | null) => {
+      unlisten?.();
+      return null;
+    };
+    const releaseAll = () => {
+      unlistenProgress = release(unlistenProgress);
+      unlistenComplete = release(unlistenComplete);
+      unlistenError = release(unlistenError);
+    };
+
     const setupListeners = async () => {
       console.log('[ModelManager] Setting up event listeners...');
 
-      // Download progress with throttling
-      unlistenProgress = await listen<{ modelName: string; progress: number }>(
-        'model-download-progress',
-        (event) => {
-          const { modelName, progress } = event.payload;
-          const now = Date.now();
-          const throttleData = progressThrottleRef.current.get(modelName);
+      try {
+        const platform = await getPlatform();
+        if (disposed) return;
 
-          // Throttle: only update if 300ms passed OR progress jumped by 5%+
-          const shouldUpdate = !throttleData ||
-            now - throttleData.timestamp > 300 ||
-            Math.abs(progress - throttleData.progress) >= 5;
+        // Download progress with throttling
+        const stopProgress = await platform.models.onWhisperDownloadProgress(
+          (event) => {
+            const { modelName, progress } = event;
+            const now = Date.now();
+            const throttleData = progressThrottleRef.current.get(modelName);
 
-          if (shouldUpdate) {
-            console.log(`[ModelManager] Progress update for ${modelName}: ${progress}%`);
-            progressThrottleRef.current.set(modelName, { progress, timestamp: now });
+            // Throttle: only update if 300ms passed OR progress jumped by 5%+
+            const shouldUpdate = !throttleData ||
+              now - throttleData.timestamp > 300 ||
+              Math.abs(progress - throttleData.progress) >= 5;
+
+            if (shouldUpdate) {
+              console.log(`[ModelManager] Progress update for ${modelName}: ${progress}%`);
+              progressThrottleRef.current.set(modelName, { progress, timestamp: now });
+
+              setModels(prevModels =>
+                prevModels.map(model =>
+                  model.name === modelName
+                    ? { ...model, status: { Downloading: { progress } } as ModelStatus }
+                    : model
+                )
+              );
+            }
+          }
+        );
+        if (disposed) {
+          stopProgress();
+          return;
+        }
+        unlistenProgress = stopProgress;
+
+        // Download complete
+        const stopComplete = await platform.models.onWhisperDownloadComplete(
+          (event) => {
+            const { modelName } = event;
+            const model = models.find(m => m.name === modelName);
+            const displayName = getDisplayName(modelName);
+
+            clearCancellationReconciliation(modelName);
 
             setModels(prevModels =>
               prevModels.map(model =>
                 model.name === modelName
-                  ? { ...model, status: { Downloading: { progress } } as ModelStatus }
+                  ? { ...model, status: 'Available' as ModelStatus }
                   : model
               )
             );
-          }
-        }
-      );
 
-      // Download complete
-      unlistenComplete = await listen<{ modelName: string }>(
-        'model-download-complete',
-        (event) => {
-          const { modelName } = event.payload;
-          const model = models.find(m => m.name === modelName);
-          const displayName = getDisplayName(modelName);
+            updateDownloadingModels(prev => {
+              const newSet = new Set(prev);
+              newSet.delete(modelName);
+              return newSet;
+            });
 
-          clearCancellationReconciliation(modelName);
+            // Clean up throttle data
+            progressThrottleRef.current.delete(modelName);
 
-          setModels(prevModels =>
-            prevModels.map(model =>
-              model.name === modelName
-                ? { ...model, status: 'Available' as ModelStatus }
-                : model
-            )
-          );
+            toast.success(`${getModelIcon(model?.accuracy || 'Good')} ${displayName} ready!`, {
+              description: 'Model downloaded and ready to use',
+              duration: 4000
+            });
 
-          updateDownloadingModels(prev => {
-            const newSet = new Set(prev);
-            newSet.delete(modelName);
-            return newSet;
-          });
-
-          // Clean up throttle data
-          progressThrottleRef.current.delete(modelName);
-
-          toast.success(`${getModelIcon(model?.accuracy || 'Good')} ${displayName} ready!`, {
-            description: 'Model downloaded and ready to use',
-            duration: 4000
-          });
-
-          // Auto-select after download using stable refs
-          if (onModelSelectRef.current) {
-            onModelSelectRef.current(modelName);
-            if (autoSaveRef.current) {
-              saveModelSelection(modelName);
+            // Auto-select after download using stable refs
+            if (onModelSelectRef.current) {
+              onModelSelectRef.current(modelName);
+              if (autoSaveRef.current) {
+                saveModelSelection(modelName);
+              }
             }
           }
+        );
+        if (disposed) {
+          releaseAll();
+          stopComplete();
+          return;
         }
-      );
+        unlistenComplete = stopComplete;
 
-      // Download error
-      unlistenError = await listen<{ modelName: string; error: string }>(
-        'model-download-error',
-        (event) => {
-          const { modelName, error } = event.payload;
-          const displayName = getDisplayName(modelName);
+        // Download error
+        const stopError = await platform.models.onWhisperDownloadError(
+          (event) => {
+            const { modelName, error } = event;
+            const displayName = getDisplayName(modelName);
 
-          clearCancellationReconciliation(modelName);
+            clearCancellationReconciliation(modelName);
 
-          setModels(prevModels =>
-            prevModels.map(model =>
-              model.name === modelName
-                ? { ...model, status: { Error: error } as ModelStatus }
-                : model
-            )
-          );
+            setModels(prevModels =>
+              prevModels.map(model =>
+                model.name === modelName
+                  ? { ...model, status: { Error: error } as ModelStatus }
+                  : model
+              )
+            );
 
-          updateDownloadingModels(prev => {
-            const newSet = new Set(prev);
-            newSet.delete(modelName);
-            return newSet;
-          });
+            updateDownloadingModels(prev => {
+              const newSet = new Set(prev);
+              newSet.delete(modelName);
+              return newSet;
+            });
 
-          // Clean up throttle data
-          progressThrottleRef.current.delete(modelName);
+            // Clean up throttle data
+            progressThrottleRef.current.delete(modelName);
 
-          toast.error(`Failed to download ${displayName}`, {
-            description: error,
-            duration: 6000,
-            action: {
-              label: 'Retry',
-              onClick: () => downloadModel(modelName)
-            }
-          });
+            toast.error(`Failed to download ${displayName}`, {
+              description: error,
+              duration: 6000,
+              action: {
+                label: 'Retry',
+                onClick: () => downloadModel(modelName)
+              }
+            });
+          }
+        );
+        if (disposed) {
+          releaseAll();
+          stopError();
+          return;
         }
-      );
+        unlistenError = stopError;
+      } catch (error) {
+        console.error('[ModelManager] Failed to set up event listeners:', error);
+      }
     };
 
     setupListeners();
 
     return () => {
+      disposed = true;
       console.log('[ModelManager] Cleaning up event listeners...');
-      if (unlistenProgress) unlistenProgress();
-      if (unlistenComplete) unlistenComplete();
-      if (unlistenError) unlistenError();
+      releaseAll();
       for (const timer of cancellationReconcileTimersRef.current.values()) {
         clearTimeout(timer);
       }
@@ -320,7 +350,8 @@ export function ModelManager({
 
   const saveModelSelection = async (modelName: string) => {
     try {
-      await invoke('api_save_transcript_config', {
+      const platform = await getPlatform();
+      await platform.settings.saveTranscriptConfig({
         provider: 'localWhisper',
         model: modelName,
         apiKey: null

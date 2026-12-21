@@ -10,9 +10,11 @@ import {
 } from './ui/dialog';
 import { Button } from './ui/button';
 import { updateService, UpdateInfo, UpdateProgress } from '@/services/updateService';
-import { check, Update } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
+import type { Update } from '@tauri-apps/plugin-updater';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
+
+const DESKTOP_ONLY_MESSAGE = 'Updates are only available in the desktop app.';
 
 interface UpdateDialogProps {
   open: boolean;
@@ -27,6 +29,8 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
   const [update, setUpdate] = useState<Update | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     if (open && updateInfo?.available) {
       // Reset state when dialog opens
       setIsDownloading(false);
@@ -34,16 +38,28 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
       setError(null);
 
       // Get the update object when dialog opens
-      check().then((updateResult) => {
-        if (updateResult?.available) {
-          setUpdate(updateResult);
-        } else {
-          setError('Update no longer available');
+      (async () => {
+        try {
+          const platform = await getPlatform();
+          if (cancelled) return;
+          if (!platform.system.isDesktop) {
+            setError(DESKTOP_ONLY_MESSAGE);
+            return;
+          }
+          const { check } = await import('@tauri-apps/plugin-updater');
+          const updateResult = await check();
+          if (cancelled) return;
+          if (updateResult?.available) {
+            setUpdate(updateResult);
+          } else {
+            setError('Update no longer available');
+          }
+        } catch (err: any) {
+          if (cancelled) return;
+          console.error('Failed to get update object:', err);
+          setError('Failed to prepare update: ' + (err.message || 'Unknown error'));
         }
-      }).catch((err) => {
-        console.error('Failed to get update object:', err);
-        setError('Failed to prepare update: ' + (err.message || 'Unknown error'));
-      });
+      })();
     } else {
       // Reset state when dialog closes
       setIsDownloading(false);
@@ -51,13 +67,29 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
       setError(null);
       setUpdate(null);
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [open, updateInfo]);
 
   const handleDownloadAndInstall = async () => {
+    try {
+      const platform = await getPlatform();
+      if (!platform.system.isDesktop) {
+        setError(DESKTOP_ONLY_MESSAGE);
+        return;
+      }
+    } catch (err: any) {
+      setError('Failed to prepare update: ' + (err?.message || 'Unknown error'));
+      return;
+    }
+
     // Get update object if not already available
     let updateToUse: Update | null = update;
     if (!updateToUse) {
       try {
+        const { check } = await import('@tauri-apps/plugin-updater');
         const updateResult = await check();
         if (updateResult?.available) {
           updateToUse = updateResult;
@@ -132,6 +164,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
       handleOpenChange(false);
 
       // Relaunch the app
+      const { relaunch } = await import('@tauri-apps/plugin-process');
       await relaunch();
     } catch (err: any) {
       console.error('Update failed:', err);

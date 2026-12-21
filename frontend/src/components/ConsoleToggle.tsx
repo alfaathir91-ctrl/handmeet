@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -11,7 +11,8 @@ export function ConsoleToggle() {
   const handleToggleConsole = async () => {
     setIsLoading(true);
     try {
-      const result = await invoke('toggle_console');
+      const platform = await getPlatform();
+      const result = await platform.system.toggleConsole();
       console.log('Console toggle result:', result);
       setConsoleVisible(!consoleVisible);
     } catch (error) {
@@ -24,7 +25,8 @@ export function ConsoleToggle() {
   const handleShowConsole = async () => {
     setIsLoading(true);
     try {
-      const result = await invoke('show_console');
+      const platform = await getPlatform();
+      const result = await platform.system.showConsole();
       console.log('Show console result:', result);
       setConsoleVisible(true);
     } catch (error) {
@@ -37,7 +39,8 @@ export function ConsoleToggle() {
   const handleHideConsole = async () => {
     setIsLoading(true);
     try {
-      const result = await invoke('hide_console');
+      const platform = await getPlatform();
+      const result = await platform.system.hideConsole();
       console.log('Hide console result:', result);
       setConsoleVisible(false);
     } catch (error) {

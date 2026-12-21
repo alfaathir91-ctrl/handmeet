@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 
 /**
@@ -43,15 +43,21 @@ export function OllamaDownloadProvider({ children }: { children: React.ReactNode
    */
   useEffect(() => {
     console.log('[OllamaDownloadContext] Setting up event listeners');
+    let disposed = false;
     const unsubscribers: (() => void)[] = [];
+    const releaseAll = () => {
+      unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
+    };
 
     const setupListeners = async () => {
       try {
+        const platform = await getPlatform();
+        if (disposed) return;
+
         // Download progress
-        const unlistenProgress = await listen<{ modelName: string; progress: number }>(
-          'ollama-model-download-progress',
+        const unlistenProgress = await platform.models.ollama.onDownloadProgress(
           (event) => {
-            const { modelName, progress } = event.payload;
+            const { modelName, progress } = event;
             console.log(`🔵 [OllamaDownloadContext] Progress for ${modelName}: ${progress}%`);
 
             setDownloadProgress(prev => {
@@ -69,13 +75,16 @@ export function OllamaDownloadProvider({ children }: { children: React.ReactNode
             });
           }
         );
+        if (disposed) {
+          unlistenProgress();
+          return;
+        }
         unsubscribers.push(unlistenProgress);
 
         // Download complete
-        const unlistenComplete = await listen<{ modelName: string }>(
-          'ollama-model-download-complete',
+        const unlistenComplete = await platform.models.ollama.onDownloadComplete(
           (event) => {
-            const { modelName } = event.payload;
+            const { modelName } = event;
             console.log(`✅ [OllamaDownloadContext] Download complete for ${modelName}`);
 
             toast.success(`Model ${modelName} downloaded!`, {
@@ -97,13 +106,17 @@ export function OllamaDownloadProvider({ children }: { children: React.ReactNode
             });
           }
         );
+        if (disposed) {
+          releaseAll();
+          unlistenComplete();
+          return;
+        }
         unsubscribers.push(unlistenComplete);
 
         // Download error
-        const unlistenError = await listen<{ modelName: string; error: string }>(
-          'ollama-model-download-error',
+        const unlistenError = await platform.models.ollama.onDownloadError(
           (event) => {
-            const { modelName, error } = event.payload;
+            const { modelName, error } = event;
             console.error(`❌ [OllamaDownloadContext] Download error for ${modelName}:`, error);
 
             toast.error(`Download failed: ${modelName}`, {
@@ -125,6 +138,11 @@ export function OllamaDownloadProvider({ children }: { children: React.ReactNode
             });
           }
         );
+        if (disposed) {
+          releaseAll();
+          unlistenError();
+          return;
+        }
         unsubscribers.push(unlistenError);
 
         console.log('[OllamaDownloadContext] Event listeners set up successfully');
@@ -136,8 +154,9 @@ export function OllamaDownloadProvider({ children }: { children: React.ReactNode
     setupListeners();
 
     return () => {
+      disposed = true;
       console.log('[OllamaDownloadContext] Cleaning up event listeners');
-      unsubscribers.forEach(unsub => unsub());
+      releaseAll();
     };
   }, []);
 

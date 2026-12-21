@@ -1,12 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
+import type { BackendInfo } from '@/types/platform';
 import { Info } from 'lucide-react';
 
-export interface BackendInfo {
-  id: string;
-  name: string;
-  description: string;
-}
+export type { BackendInfo };
 
 interface AudioBackendSelectorProps {
   currentBackend?: string;
@@ -33,12 +30,13 @@ export function AudioBackendSelector({
         setError(null);
 
         // Get backend info (includes name and description)
-        const backendInfo = await invoke<BackendInfo[]>('get_audio_backend_info');
+        const platform = await getPlatform();
+        const backendInfo = await platform.settings.getAudioBackendInfo();
         setBackends(backendInfo);
 
         // Get current backend if not provided via props
         if (!propBackend) {
-          const current = await invoke<string>('get_current_audio_backend');
+          const current = await platform.settings.getCurrentAudioBackend();
           setCurrentBackend(current);
         } else {
           setCurrentBackend(propBackend);
@@ -58,7 +56,8 @@ export function AudioBackendSelector({
   const handleBackendChange = async (backendId: string) => {
     try {
       setError(null);
-      await invoke('set_audio_backend', { backend: backendId });
+      const platform = await getPlatform();
+      await platform.settings.setAudioBackend(backendId);
       setCurrentBackend(backendId);
 
       // Notify parent component

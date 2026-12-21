@@ -6,19 +6,12 @@
  */
 
 import { useState, useCallback } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { indexedDBService, MeetingMetadata, StoredTranscript } from '@/services/indexedDBService';
 import { storageService } from '@/services/storageService';
 import { applyPinnedSummaryLanguageToMeeting } from '@/lib/summary-language-preferences';
+import type { AudioRecoveryStatus } from '@/types/platform';
 import { toast } from 'sonner';
-
-interface AudioRecoveryStatus {
-  status: string; // "success" | "partial" | "failed" | "none"
-  chunk_count: number;
-  estimated_duration_seconds: number;
-  audio_file_path?: string;
-  message: string;
-}
 
 export interface UseTranscriptRecoveryReturn {
   recoverableMeetings: MeetingMetadata[];
@@ -60,9 +53,8 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
         recentMeetings.map(async (meeting) => {
           if (meeting.folderPath) {
             try {
-              const hasAudio = await invoke<boolean>('has_audio_checkpoints', {
-                meetingFolder: meeting.folderPath
-              });
+              const platform = await getPlatform();
+              const hasAudio = await platform.recording.hasAudioCheckpoints(meeting.folderPath);
 
               // If no audio files, clear folderPath to show "No audio" in UI
               return {
@@ -129,7 +121,8 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
       if (!folderPath) {
         // Try to get from backend (might exist if only app crashed, not system)
         try {
-          folderPath = await invoke<string>('get_meeting_folder_path');
+          const platform = await getPlatform();
+          folderPath = (await platform.meetings.getMeetingFolderPath()) ?? undefined;
         } catch (error) {
           folderPath = undefined;
         }
@@ -139,9 +132,10 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
       let audioRecoveryStatus: AudioRecoveryStatus | null = null;
       if (folderPath) {
         try {
-          audioRecoveryStatus = await invoke<AudioRecoveryStatus>(
-            'recover_audio_from_checkpoints',
-            { meetingFolder: folderPath, sampleRate: 48000 }
+          const platform = await getPlatform();
+          audioRecoveryStatus = await platform.recording.recoverAudioFromCheckpoints(
+            folderPath,
+            48000
           );
         } catch (error) {
           console.error('Audio recovery failed:', error);
@@ -200,7 +194,8 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
       // 8. Clean up checkpoint files
       if (folderPath) {
         try {
-          await invoke('cleanup_checkpoints', { meetingFolder: folderPath });
+          const platform = await getPlatform();
+          await platform.recording.cleanupCheckpoints(folderPath);
         } catch (error) {
           // Non-fatal - don't fail recovery if cleanup fails
           console.warn('Checkpoint cleanup failed (non-fatal):', error);

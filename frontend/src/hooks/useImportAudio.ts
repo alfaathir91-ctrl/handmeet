@@ -1,34 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { getPlatform, type UnlistenFn } from '@/platform';
+import type { AudioFileInfo, ImportError, ImportProgress, ImportResult } from '@/types/platform';
 import Analytics from '@/lib/analytics';
 import { applyPinnedSummaryLanguageToMeeting } from '@/lib/summary-language-preferences';
 import { toast } from 'sonner';
 
-export interface AudioFileInfo {
-  path: string;
-  filename: string;
-  duration_seconds: number;
-  size_bytes: number;
-  format: string;
-}
-
-export interface ImportProgress {
-  stage: string;
-  progress_percentage: number;
-  message: string;
-}
-
-export interface ImportResult {
-  meeting_id: string;
-  title: string;
-  segments_count: number;
-  duration_seconds: number;
-}
-
-export interface ImportError {
-  error: string;
-}
+export type { AudioFileInfo, ImportError, ImportProgress, ImportResult };
 
 export type ImportStatus = 'idle' | 'validating' | 'processing' | 'complete' | 'error';
 
@@ -81,72 +58,70 @@ export function useImportAudio({
     const cleanedUpRef = { current: false };
 
     const setupListeners = async () => {
-      // Progress events
-      const unlistenProgress = await listen<ImportProgress>(
-        'import-progress',
-        (event) => {
-          if (isCancelledRef.current) return;
-          setProgress(event.payload);
-          setStatus('processing');
-        }
-      );
-      if (cleanedUpRef.current) {
-        unlistenProgress();
-        return;
-      }
-      unlisteners.push(unlistenProgress);
+      try {
+        const platform = await getPlatform();
+        if (cleanedUpRef.current) return;
 
-      // Completion event
-      const unlistenComplete = await listen<ImportResult>(
-        'import-complete',
-        async (event) => {
+        // Progress events
+        const unlistenProgress = await platform.audioImport.onImportProgress((importProgress) => {
+          if (isCancelledRef.current) return;
+          setProgress(importProgress);
+          setStatus('processing');
+        });
+        if (cleanedUpRef.current) {
+          unlistenProgress();
+          return;
+        }
+        unlisteners.push(unlistenProgress);
+
+        // Completion event
+        const unlistenComplete = await platform.audioImport.onImportComplete(async (result) => {
           if (isCancelledRef.current) return;
 
           await Analytics.track('import_audio_completed', {
             success: 'true',
-            duration_seconds: event.payload.duration_seconds.toString(),
-            segments_count: event.payload.segments_count.toString()
+            duration_seconds: result.duration_seconds.toString(),
+            segments_count: result.segments_count.toString()
           });
 
           setStatus('complete');
           setProgress(null);
           try {
-            await applyPinnedSummaryLanguageToMeeting(event.payload.meeting_id);
+            await applyPinnedSummaryLanguageToMeeting(result.meeting_id);
           } catch (error) {
             console.warn('Failed to apply pinned summary language to imported meeting:', error);
             toast.warning('Could not apply default summary language', {
               description: 'The imported meeting was saved, but the default summary language was not applied.',
             });
           }
-          onCompleteRef.current?.(event.payload);
+          onCompleteRef.current?.(result);
+        });
+        if (cleanedUpRef.current) {
+          unlistenComplete();
+          unlisteners.forEach(u => u());
+          return;
         }
-      );
-      if (cleanedUpRef.current) {
-        unlistenComplete();
-        unlisteners.forEach(u => u());
-        return;
-      }
-      unlisteners.push(unlistenComplete);
+        unlisteners.push(unlistenComplete);
 
-      // Error event
-      const unlistenError = await listen<ImportError>(
-        'import-error',
-        async (event) => {
+        // Error event
+        const unlistenError = await platform.audioImport.onImportError(async (importError) => {
           if (isCancelledRef.current) return;
 
-          await Analytics.trackError('import_audio_failed', event.payload.error);
+          await Analytics.trackError('import_audio_failed', importError.error);
 
           setStatus('error');
-          setError(event.payload.error);
-          onErrorRef.current?.(event.payload.error);
+          setError(importError.error);
+          onErrorRef.current?.(importError.error);
+        });
+        if (cleanedUpRef.current) {
+          unlistenError();
+          unlisteners.forEach(u => u());
+          return;
         }
-      );
-      if (cleanedUpRef.current) {
-        unlistenError();
-        unlisteners.forEach(u => u());
-        return;
+        unlisteners.push(unlistenError);
+      } catch (setupError) {
+        console.error('Failed to set up import audio listeners:', setupError);
       }
-      unlisteners.push(unlistenError);
     };
 
     setupListeners();
@@ -163,7 +138,8 @@ export function useImportAudio({
     setError(null);
 
     try {
-      const result = await invoke<AudioFileInfo | null>('select_and_validate_audio_command');
+      const platform = await getPlatform();
+      const result = await platform.audioImport.selectAudioFile();
       if (result) {
         setFileInfo(result);
         setStatus('idle');
@@ -188,7 +164,8 @@ export function useImportAudio({
     setError(null);
 
     try {
-      const result = await invoke<AudioFileInfo>('validate_audio_file_command', { path });
+      const platform = await getPlatform();
+      const result = await platform.audioImport.validateAudioFile(path);
       setFileInfo(result);
       setStatus('idle');
       return result;
@@ -226,7 +203,8 @@ export function useImportAudio({
           });
         }
 
-        await invoke('start_import_audio_command', {
+        const platform = await getPlatform();
+        await platform.audioImport.startImport({
           sourcePath,
           title,
           language: language || null,
@@ -250,7 +228,8 @@ export function useImportAudio({
   const cancelImport = useCallback(async () => {
     isCancelledRef.current = true;
     try {
-      await invoke('cancel_import_command');
+      const platform = await getPlatform();
+      await platform.audioImport.cancelImport();
       setStatus('idle');
       setProgress(null);
     } catch (err: any) {

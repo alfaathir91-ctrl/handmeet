@@ -5,9 +5,10 @@
  * Provides update checking, downloading, and installation functionality.
  */
 
-import { check, Update } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
-import { getVersion } from '@tauri-apps/api/app';
+import type { Update } from '@tauri-apps/plugin-updater';
+import { getPlatform } from '@/platform';
+
+const DESKTOP_ONLY_MESSAGE = 'Updates are only available in the desktop app.';
 
 export interface UpdateInfo {
   available: boolean;
@@ -43,24 +44,29 @@ export class UpdateService {
     if (this.updateCheckInProgress) {
       throw new Error('Update check already in progress');
     }
-
-    // Skip if checked recently (unless forced)
-    if (!force && this.lastCheckTime) {
-      const timeSinceLastCheck = Date.now() - this.lastCheckTime;
-      if (timeSinceLastCheck < this.CHECK_INTERVAL_MS) {
-        console.log('Skipping update check - checked recently');
-        return {
-          available: false,
-          currentVersion: await getVersion(),
-        };
-      }
-    }
-
     this.updateCheckInProgress = true;
-    this.lastCheckTime = Date.now();
 
     try {
-      const currentVersion = await getVersion();
+      const platform = await getPlatform();
+      if (!platform.system.isDesktop) {
+        throw new Error(DESKTOP_ONLY_MESSAGE);
+      }
+      const currentVersion = await platform.system.getAppVersion();
+
+      // Skip if checked recently (unless forced)
+      if (!force && this.lastCheckTime) {
+        const timeSinceLastCheck = Date.now() - this.lastCheckTime;
+        if (timeSinceLastCheck < this.CHECK_INTERVAL_MS) {
+          console.log('Skipping update check - checked recently');
+          return {
+            available: false,
+            currentVersion,
+          };
+        }
+      }
+
+      this.lastCheckTime = Date.now();
+      const { check } = await import('@tauri-apps/plugin-updater');
       const update = await check();
 
       if (update?.available) {
@@ -95,6 +101,11 @@ export class UpdateService {
     update: Update,
     onProgress?: (progress: UpdateProgress) => void
   ): Promise<void> {
+    const platform = await getPlatform();
+    if (!platform.system.isDesktop) {
+      throw new Error(DESKTOP_ONLY_MESSAGE);
+    }
+
     try {
       // Download the update
       await update.download();
@@ -106,6 +117,7 @@ export class UpdateService {
 
       // Install and relaunch
       await update.install();
+      const { relaunch } = await import('@tauri-apps/plugin-process');
       await relaunch();
     } catch (error) {
       console.error('Failed to download/install update:', error);
@@ -118,7 +130,8 @@ export class UpdateService {
    * @returns Promise with version string
    */
   async getCurrentVersion(): Promise<string> {
-    return getVersion();
+    const platform = await getPlatform();
+    return platform.system.getAppVersion();
   }
 
   /**

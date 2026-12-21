@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { FolderOpen } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
+import type { RecordingPreferences } from '@/types/platform';
 import { DeviceSelection, SelectedDevices } from '@/components/DeviceSelection';
 import Analytics from '@/lib/analytics';
 import { cachedDeviceLabel } from '@/lib/audioDevices';
@@ -9,14 +10,7 @@ import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useConfig } from '@/contexts/ConfigContext';
 
-export interface RecordingPreferences {
-  device_selection_version: [number, number];
-  save_folder: string;
-  auto_save: boolean;
-  file_format: string;
-  preferred_mic_device: string | null;
-  preferred_system_device: string | null;
-}
+export type { RecordingPreferences };
 
 interface RecordingSettingsProps {
   onSave?: (preferences: RecordingPreferences) => void;
@@ -41,14 +35,16 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   useEffect(() => {
     const loadPreferences = async () => {
       try {
-        const prefs = await invoke<RecordingPreferences>('get_recording_preferences');
+        const platform = await getPlatform();
+        const prefs = await platform.settings.getRecordingPreferences();
         setPreferences(prefs);
       } catch (error) {
         console.error('Failed to load recording preferences:', error);
         toast.error('Could not load recording preferences', { description: String(error) });
         // If loading fails, get default folder path
         try {
-          const defaultPath = await invoke<string>('get_default_recordings_folder_path');
+          const platform = await getPlatform();
+          const defaultPath = await platform.system.getDefaultRecordingsFolderPath();
           setPreferences(prev => ({ ...prev, save_folder: defaultPath }));
         } catch (defaultError) {
           console.error('Failed to get default folder path:', defaultError);
@@ -65,8 +61,8 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   useEffect(() => {
     const loadNotificationPref = async () => {
       try {
-        const { Store } = await import('@tauri-apps/plugin-store');
-        const store = await Store.load('preferences.json');
+        const platform = await getPlatform();
+        const store = await platform.storage.load('preferences.json');
         const show = await store.get<boolean>('show_recording_notification') ?? true;
         setShowRecordingNotification(show);
       } catch (error) {
@@ -115,7 +111,8 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
 
   const handleOpenFolder = async () => {
     try {
-      await invoke('open_recordings_folder');
+      const platform = await getPlatform();
+      await platform.system.openFolder('recordings');
     } catch (error) {
       console.error('Failed to open recordings folder:', error);
     }
@@ -124,11 +121,15 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   const handleNotificationToggle = async (enabled: boolean) => {
     try {
       setShowRecordingNotification(enabled);
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('preferences.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('preferences.json');
       await store.set('show_recording_notification', enabled);
       await store.save();
-      toast.success('Preference saved');
+      if (store.persistent) {
+        toast.success('Preference saved');
+      } else {
+        toast.warning('Preference applied for this session only (storage unavailable)');
+      }
       await Analytics.track('recording_notification_preference_changed', {
         enabled: enabled.toString()
       });
@@ -141,8 +142,9 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   const savePreferences = async (prefs: RecordingPreferences) => {
     setSaving(true);
     try {
-      await invoke('set_recording_preferences', { preferences: prefs });
-      const saved = await invoke<RecordingPreferences>('get_recording_preferences');
+      const platform = await getPlatform();
+      await platform.settings.setRecordingPreferences(prefs);
+      const saved = await platform.settings.getRecordingPreferences();
       setPreferences(saved);
       setSelectedDevices({ micDevice: saved.preferred_mic_device, systemDevice: saved.preferred_system_device });
       onSave?.(saved);

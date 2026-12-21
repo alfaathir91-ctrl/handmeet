@@ -16,8 +16,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
-import { invoke } from '@tauri-apps/api/core';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { getPlatform } from '@/platform';
+import type { UnlistenFn } from '@/platform';
+import type {
+  RetranscriptionError,
+  RetranscriptionProgress,
+  RetranscriptionResult,
+} from '@/types/platform';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
@@ -30,25 +35,6 @@ interface RetranscribeDialogProps {
   meetingId: string;
   meetingFolderPath: string | null;
   onComplete?: () => void;
-}
-
-interface RetranscriptionProgress {
-  meeting_id: string;
-  stage: string;
-  progress_percentage: number;
-  message: string;
-}
-
-interface RetranscriptionResult {
-  meeting_id: string;
-  segments_count: number;
-  duration_seconds: number;
-  language: string | null;
-}
-
-interface RetranscriptionError {
-  meeting_id: string;
-  error: string;
 }
 
 export function RetranscribeDialog({
@@ -126,66 +112,70 @@ export function RetranscribeDialog({
     const cleanedUpRef = { current: false };
 
     const setupListeners = async () => {
-      // Progress events
-      const unlistenProgress = await listen<RetranscriptionProgress>(
-        'retranscription-progress',
-        (event) => {
-          if (event.payload.meeting_id === meetingId) {
-            setProgress(event.payload);
+      try {
+        const platform = await getPlatform();
+        if (cleanedUpRef.current) return;
+
+        // Progress events
+        const unlistenProgress = await platform.transcripts.onRetranscriptionProgress(
+          (progress) => {
+            if (progress.meeting_id === meetingId) {
+              setProgress(progress);
+            }
           }
+        );
+        if (cleanedUpRef.current) {
+          unlistenProgress();
+          return;
         }
-      );
-      if (cleanedUpRef.current) {
-        unlistenProgress();
-        return;
-      }
-      unlisteners.push(unlistenProgress);
+        unlisteners.push(unlistenProgress);
 
-      // Completion event
-      const unlistenComplete = await listen<RetranscriptionResult>(
-        'retranscription-complete',
-        async (event) => {
-          if (event.payload.meeting_id === meetingId) {
-            await Analytics.track('enhance_transcript_completed', {
-              success: 'true',
-              duration_seconds: event.payload.duration_seconds.toString(),
-              segments_count: event.payload.segments_count.toString()
-            });
+        // Completion event
+        const unlistenComplete = await platform.transcripts.onRetranscriptionComplete(
+          async (result) => {
+            if (result.meeting_id === meetingId) {
+              await Analytics.track('enhance_transcript_completed', {
+                success: 'true',
+                duration_seconds: result.duration_seconds.toString(),
+                segments_count: result.segments_count.toString()
+              });
 
-            setIsProcessing(false);
-            toast.success(
-              `Retranscription complete! ${event.payload.segments_count} segments created.`
-            );
-            onCompleteRef.current?.();
-            onOpenChangeRef.current(false);
+              setIsProcessing(false);
+              toast.success(
+                `Retranscription complete! ${result.segments_count} segments created.`
+              );
+              onCompleteRef.current?.();
+              onOpenChangeRef.current(false);
+            }
           }
+        );
+        if (cleanedUpRef.current) {
+          unlistenComplete();
+          unlisteners.forEach(u => u());
+          return;
         }
-      );
-      if (cleanedUpRef.current) {
-        unlistenComplete();
-        unlisteners.forEach(u => u());
-        return;
-      }
-      unlisteners.push(unlistenComplete);
+        unlisteners.push(unlistenComplete);
 
-      // Error event
-      const unlistenError = await listen<RetranscriptionError>(
-        'retranscription-error',
-        async (event) => {
-          if (event.payload.meeting_id === meetingId) {
-            await Analytics.trackError('enhance_transcript_failed', event.payload.error);
+        // Error event
+        const unlistenError = await platform.transcripts.onRetranscriptionError(
+          async (retranscriptionError) => {
+            if (retranscriptionError.meeting_id === meetingId) {
+              await Analytics.trackError('enhance_transcript_failed', retranscriptionError.error);
 
-            setIsProcessing(false);
-            setError(event.payload.error);
+              setIsProcessing(false);
+              setError(retranscriptionError.error);
+            }
           }
+        );
+        if (cleanedUpRef.current) {
+          unlistenError();
+          unlisteners.forEach(u => u());
+          return;
         }
-      );
-      if (cleanedUpRef.current) {
-        unlistenError();
-        unlisteners.forEach(u => u());
-        return;
+        unlisteners.push(unlistenError);
+      } catch (setupError) {
+        console.error('Failed to set up retranscription listeners:', setupError);
       }
-      unlisteners.push(unlistenError);
     };
 
     setupListeners();
@@ -214,7 +204,8 @@ export function RetranscribeDialog({
         model_name: selectedModelDetails?.name || ''
       });
 
-      await invoke('start_retranscription_command', {
+      const platform = await getPlatform();
+      await platform.transcripts.startRetranscription({
         meetingId,
         meetingFolderPath,
         language: languageToSend,
@@ -233,7 +224,8 @@ export function RetranscribeDialog({
   const handleCancel = async () => {
     if (isProcessing) {
       try {
-        await invoke('cancel_retranscription_command');
+        const platform = await getPlatform();
+        await platform.transcripts.cancelRetranscription();
         setIsProcessing(false);
         setProgress(null);
         toast.info('Retranscription cancelled');

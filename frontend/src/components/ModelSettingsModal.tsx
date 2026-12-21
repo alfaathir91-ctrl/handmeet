@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSidebar } from './Sidebar/SidebarProvider';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { Button } from '@/components/ui/button';
 import { useOllamaDownload } from '@/contexts/OllamaDownloadContext';
 import { BuiltInModelManager } from '@/components/BuiltInModelManager';
@@ -60,20 +60,6 @@ interface OpenRouterModel {
   completion_price?: string;
 }
 
-interface OpenAIModel {
-  id: string;
-}
-
-interface AnthropicModel {
-  id: string;
-  display_name?: string;
-}
-
-interface GroqModel {
-  id: string;
-  owned_by?: string;
-}
-
 // Fallback models for when API fetch fails or no API key provided
 const OPENAI_FALLBACK_MODELS = [
   'gpt-4o',
@@ -111,7 +97,8 @@ interface ModelSettingsModalProps {
 
 async function openOllamaDownload() {
   try {
-    await invoke('open_external_url', { url: 'https://ollama.com/download' });
+    const platform = await getPlatform();
+    await platform.system.openExternalUrl('https://ollama.com/download');
   } catch (error) {
     console.error('Failed to open Ollama download page:', error);
     toast.error('Could not open this link. Please check your default browser and try again.');
@@ -214,9 +201,8 @@ export function ModelSettingsModal({
 
   const fetchApiKey = async (provider: string) => {
     try {
-      const data = (await invoke('api_get_api_key', {
-        provider,
-      })) as string;
+      const platform = await getPlatform();
+      const data = await platform.settings.getApiKey(provider);
       setApiKey(data || '');
     } catch (err) {
       console.error('Error fetching API key:', err);
@@ -272,16 +258,15 @@ export function ModelSettingsModal({
       }
 
       try {
-        const data = (await invoke('api_get_model_config')) as any;
+        const platform = await getPlatform();
+        const data = await platform.settings.getModelConfig() as any;
         if (data && data.provider !== null) {
           setModelConfig(data);
 
           // Fetch API key if not included in response and provider requires it
           if (data.provider !== 'ollama' && !data.apiKey) {
             try {
-              const apiKeyData = await invoke('api_get_api_key', {
-                provider: data.provider
-              }) as string;
+              const apiKeyData = await platform.settings.getApiKey(data.provider);
               data.apiKey = apiKeyData;
               setApiKey(apiKeyData);
             } catch (err) {
@@ -299,7 +284,7 @@ export function ModelSettingsModal({
           // Fetch Custom OpenAI config if that's the active provider
           if (data.provider === 'custom-openai') {
             try {
-              const customConfig = (await invoke('api_get_custom_openai_config')) as any;
+              const customConfig = await platform.settings.getCustomOpenAIConfig() as any;
               if (customConfig) {
                 setCustomOpenAIEndpoint(customConfig.endpoint || '');
                 setCustomOpenAIModel(customConfig.model || '');
@@ -326,7 +311,8 @@ export function ModelSettingsModal({
   useEffect(() => {
     const fetchAutoGenerateSetting = async () => {
       try {
-        const enabled = (await invoke('api_get_auto_generate_setting')) as boolean;
+        const platform = await getPlatform();
+        const enabled = await platform.settings.getAutoGenerateSetting();
         setAutoGenerateEnabled(enabled);
         console.log('Auto-generate setting loaded:', enabled);
       } catch (err) {
@@ -439,8 +425,9 @@ export function ModelSettingsModal({
     setError(''); // Clear previous errors
 
     try {
+      const platform = await getPlatform();
       const endpoint = trimmedEndpoint || null;
-      const modelList = (await invoke('get_ollama_models', { endpoint })) as OllamaModel[];
+      const modelList = await platform.models.ollama.listModels(endpoint);
       setModels(modelList);
       setLastFetchedEndpoint(trimmedEndpoint); // Track successful fetch
 
@@ -500,7 +487,8 @@ export function ModelSettingsModal({
     try {
       setIsLoadingOpenRouter(true);
       setOpenRouterError('');
-      const data = (await invoke('get_openrouter_models')) as OpenRouterModel[];
+      const platform = await getPlatform();
+      const data = await platform.models.getOpenRouterModels();
       setOpenRouterModels(data);
     } catch (err) {
       console.error('Error loading OpenRouter models:', err);
@@ -516,7 +504,8 @@ export function ModelSettingsModal({
     if (builtinAiModels.length > 0) return; // Already loaded
 
     try {
-      const data = (await invoke('builtin_ai_list_models')) as any[];
+      const platform = await getPlatform();
+      const data = (await platform.models.builtinAi.listModels()) as any[];
       setBuiltinAiModels(data);
 
       // Auto-select first available model if none selected
@@ -540,7 +529,8 @@ export function ModelSettingsModal({
     }
     setIsLoadingOpenAI(true);
     try {
-      const data = (await invoke('get_openai_models', { apiKey: key })) as OpenAIModel[];
+      const platform = await getPlatform();
+      const data = await platform.models.getOpenAIModels(key);
       setOpenaiModels(data.map((m) => m.id));
     } catch (err) {
       console.error('Error loading OpenAI models:', err);
@@ -558,7 +548,8 @@ export function ModelSettingsModal({
     }
     setIsLoadingClaude(true);
     try {
-      const data = (await invoke('get_anthropic_models', { apiKey: key })) as AnthropicModel[];
+      const platform = await getPlatform();
+      const data = await platform.models.getAnthropicModels(key);
       setClaudeModels(data.map((m) => m.id));
     } catch (err) {
       console.error('Error loading Claude models:', err);
@@ -576,7 +567,8 @@ export function ModelSettingsModal({
     }
     setIsLoadingGroq(true);
     try {
-      const data = (await invoke('get_groq_models', { apiKey: key })) as GroqModel[];
+      const platform = await getPlatform();
+      const data = await platform.models.getGroqModels(key);
       setGroqModels(data.map((m) => m.id));
     } catch (err) {
       console.error('Error loading Groq models:', err);
@@ -627,7 +619,8 @@ export function ModelSettingsModal({
     // For custom-openai provider, save the custom config first
     if (modelConfig.provider === 'custom-openai') {
       try {
-        await invoke('api_save_custom_openai_config', {
+        const platform = await getPlatform();
+        await platform.settings.saveCustomOpenAIConfig({
           endpoint: customOpenAIEndpoint.trim(),
           apiKey: customOpenAIApiKey.trim() || null,
           model: customOpenAIModel.trim(),
@@ -686,11 +679,12 @@ export function ModelSettingsModal({
 
     setIsTestingConnection(true);
     try {
-      const result = await invoke<{ status: string; message: string }>('api_test_custom_openai_connection', {
-        endpoint: customOpenAIEndpoint.trim(),
-        apiKey: customOpenAIApiKey.trim() || null,
-        model: customOpenAIModel.trim(),
-      });
+      const platform = await getPlatform();
+      const result = await platform.settings.testCustomOpenAIConnection(
+        customOpenAIEndpoint.trim(),
+        customOpenAIApiKey.trim() || null,
+        customOpenAIModel.trim()
+      );
       toast.success(result.message || 'Connection successful!');
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
@@ -724,10 +718,8 @@ export function ModelSettingsModal({
 
       // The download will be tracked by the global context via events
       // Progress toasts are shown automatically by OllamaDownloadContext
-      await invoke('pull_ollama_model', {
-        modelName: recommendedModel,
-        endpoint
-      });
+      const platform = await getPlatform();
+      await platform.models.ollama.pullModel(recommendedModel, endpoint);
 
       // Refresh the models list after successful download
       await fetchOllamaModels(true);
@@ -759,10 +751,8 @@ export function ModelSettingsModal({
   const deleteOllamaModel = async (modelName: string) => {
     try {
       const endpoint = ollamaEndpoint.trim() || null;
-      await invoke('delete_ollama_model', {
-        modelName,
-        endpoint
-      });
+      const platform = await getPlatform();
+      await platform.models.ollama.deleteModel(modelName, endpoint);
 
       toast.success(`Model ${modelName} deleted`);
       await fetchOllamaModels(true); // Refresh list
@@ -864,18 +854,20 @@ export function ModelSettingsModal({
 
                 // Load custom OpenAI config when selected
                 if (provider === 'custom-openai') {
-                  invoke<any>('api_get_custom_openai_config').then((config) => {
-                    if (config) {
-                      setCustomOpenAIEndpoint(config.endpoint || '');
-                      setCustomOpenAIModel(config.model || '');
-                      setCustomOpenAIApiKey(config.apiKey || '');
-                      setCustomMaxTokens(config.maxTokens?.toString() || '');
-                      setCustomTemperature(config.temperature?.toString() || '');
-                      setCustomTopP(config.topP?.toString() || '');
-                    }
-                  }).catch((err) => {
-                    console.error('Failed to load custom OpenAI config:', err);
-                  });
+                  getPlatform()
+                    .then((platform) => platform.settings.getCustomOpenAIConfig())
+                    .then((config) => {
+                      if (config) {
+                        setCustomOpenAIEndpoint(config.endpoint || '');
+                        setCustomOpenAIModel(config.model || '');
+                        setCustomOpenAIApiKey(config.apiKey || '');
+                        setCustomMaxTokens(config.maxTokens?.toString() || '');
+                        setCustomTemperature(config.temperature?.toString() || '');
+                        setCustomTopP(config.topP?.toString() || '');
+                      }
+                    }).catch((err) => {
+                      console.error('Failed to load custom OpenAI config:', err);
+                    });
                 }
               }}
             >

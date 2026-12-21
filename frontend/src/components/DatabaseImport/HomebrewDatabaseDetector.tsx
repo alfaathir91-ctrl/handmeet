@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import { Database, AlertCircle, Loader2, CheckCircle2 } from 'lucide-react';
 
@@ -33,10 +33,9 @@ export function HomebrewDatabaseDetector({ onImportSuccess, onDecline }: Homebre
       setIsChecking(true);
 
       // Check all possible Homebrew locations
+      const platform = await getPlatform();
       for (const path of HOMEBREW_PATHS) {
-        const result = await invoke<{ exists: boolean; size: number } | null>('check_homebrew_database', {
-          path,
-        });
+        const result = await platform.database.checkHomebrewDatabase(path);
 
         if (result && result.exists && result.size > 0) {
           setHomebrewDbExists(true);
@@ -57,9 +56,8 @@ export function HomebrewDatabaseDetector({ onImportSuccess, onDecline }: Homebre
     try {
       setIsImporting(true);
 
-      await invoke('import_and_initialize_database', {
-        legacyDbPath: detectedPath,
-      });
+      const platform = await getPlatform();
+      await platform.database.importAndInitializeDatabase(detectedPath);
 
       toast.success('Database imported successfully! Reloading...');
 

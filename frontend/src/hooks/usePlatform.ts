@@ -1,18 +1,13 @@
 import { useState, useEffect } from 'react';
+import { getPlatform, type OsPlatform } from '@/platform';
 
-export type Platform = 'macos' | 'windows' | 'linux' | 'unknown';
-
-// Extend Window type to include Tauri internals
-declare global {
-  interface Window {
-    __TAURI_INTERNALS__?: unknown;
-  }
-}
+export type Platform = OsPlatform;
+export type { OsPlatform };
 
 /**
  * Detect platform from user agent (fallback method)
  */
-function detectPlatformFromUserAgent(): Platform {
+function detectPlatformFromUserAgent(): OsPlatform {
   if (typeof navigator === 'undefined') return 'unknown';
 
   const userAgent = navigator.userAgent.toLowerCase();
@@ -31,46 +26,27 @@ function detectPlatformFromUserAgent(): Platform {
  * Uses Tauri's OS plugin if available, falls back to user agent detection
  * @returns The current platform
  */
-export function usePlatform(): Platform {
-  const [currentPlatform, setCurrentPlatform] = useState<Platform>(() => detectPlatformFromUserAgent());
+export function usePlatform(): OsPlatform {
+  const [currentPlatform, setCurrentPlatform] = useState<OsPlatform>(() => detectPlatformFromUserAgent());
 
   useEffect(() => {
+    let cancelled = false;
+
     async function detectPlatform() {
-      // Check if Tauri is available
-      if (typeof window === 'undefined' || !window.__TAURI_INTERNALS__) {
-        // Not in Tauri environment, use user agent
-        setCurrentPlatform(detectPlatformFromUserAgent());
-        return;
-      }
-
       try {
-        // Dynamically import to avoid SSR issues
-        const { platform } = await import('@tauri-apps/plugin-os');
-        const platformName = await platform();
-
-        // Map Tauri's platform names to our simplified types
-        switch (platformName) {
-          case 'macos':
-          case 'ios':
-            setCurrentPlatform('macos');
-            break;
-          case 'windows':
-            setCurrentPlatform('windows');
-            break;
-          case 'linux':
-          case 'android':
-            setCurrentPlatform('linux');
-            break;
-          default:
-            setCurrentPlatform('unknown');
-        }
+        const platform = await getPlatform();
+        const platformName = await platform.system.getOsPlatform();
+        if (!cancelled) setCurrentPlatform(platformName);
       } catch (error) {
-        console.warn('[usePlatform] Tauri platform detection failed, using user agent:', error);
-        setCurrentPlatform(detectPlatformFromUserAgent());
+        console.warn('[usePlatform] Platform detection failed, using user agent:', error);
+        if (!cancelled) setCurrentPlatform(detectPlatformFromUserAgent());
       }
     }
 
     detectPlatform();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return currentPlatform;

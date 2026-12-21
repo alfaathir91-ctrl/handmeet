@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react"
 import { Switch } from "./ui/switch"
 import { FolderOpen } from "lucide-react"
-import { invoke } from "@tauri-apps/api/core"
+import { getPlatform } from "@/platform"
 import Analytics from "@/lib/analytics"
 import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
@@ -112,17 +112,8 @@ export function PreferenceSettings() {
 
   const handleOpenFolder = async (folderType: 'database' | 'models' | 'recordings') => {
     try {
-      switch (folderType) {
-        case 'database':
-          await invoke('open_database_folder');
-          break;
-        case 'models':
-          await invoke('open_models_folder');
-          break;
-        case 'recordings':
-          await invoke('open_recordings_folder');
-          break;
-      }
+      const platform = await getPlatform();
+      await platform.system.openFolder(folderType);
 
       // Track storage folder access
       await Analytics.track('storage_folder_opened', {

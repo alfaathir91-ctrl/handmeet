@@ -4,10 +4,13 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import { SelectedDevices } from '@/components/DeviceSelection';
 import { configService, ModelConfig } from '@/services/configService';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
+import type { NotificationSettings } from '@/types/platform';
 import Analytics from '@/lib/analytics';
 import { toast } from 'sonner';
 import { BetaFeatures, BetaFeatureKey, loadBetaFeatures, saveBetaFeatures } from '@/types/betaFeatures';
+
+export type { NotificationSettings };
 
 export interface OllamaModel {
   name: string;
@@ -20,27 +23,6 @@ export interface StorageLocations {
   database: string;
   models: string;
   recordings: string;
-}
-
-export interface NotificationSettings {
-  recording_notifications: boolean;
-  time_based_reminders: boolean;
-  meeting_reminders: boolean;
-  respect_do_not_disturb: boolean;
-  notification_sound: boolean;
-  system_permission_granted: boolean;
-  consent_given: boolean;
-  manual_dnd_mode: boolean;
-  notification_preferences: {
-    show_recording_started: boolean;
-    show_recording_stopped: boolean;
-    show_recording_paused: boolean;
-    show_recording_resumed: boolean;
-    show_transcription_complete: boolean;
-    show_meeting_reminders: boolean;
-    show_system_errors: boolean;
-    meeting_reminder_minutes: number[];
-  };
 }
 
 interface ConfigContextType {
@@ -184,7 +166,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     const loadModels = async () => {
       try {
         const endpoint = modelConfig.ollamaEndpoint || null;
-        const modelList = await invoke<OllamaModel[]>('get_ollama_models', { endpoint });
+        const platform = await getPlatform();
+        const modelList = await platform.models.ollama.listModels(endpoint);
         setModels(modelList);
         setError('');
       } catch (err) {
@@ -218,7 +201,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   // Sync language preference to Rust on mount (fixes startup desync bug)
   useEffect(() => {
     if (selectedLanguage) {
-      invoke('set_language_preference', { language: selectedLanguage })
+      getPlatform()
+        .then((platform) => platform.settings.setLanguagePreference(selectedLanguage))
         .then(() => {
           console.log('[ConfigContext] Synced language preference to Rust on startup:', selectedLanguage);
         })
@@ -302,9 +286,10 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     const loadAllApiKeys = async () => {
       try {
         const providers = ['claude', 'groq', 'openai', 'openrouter'];
+        const platform = await getPlatform();
         const keys = await Promise.all(
           providers.map(p =>
-            invoke<string>('api_get_api_key', { provider: p })
+            platform.settings.getApiKey(p)
               .catch(() => null) // Gracefully handle missing keys
           )
         );
@@ -326,24 +311,37 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   // Listen for model config updates from other components
   useEffect(() => {
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+
     const setupListener = async () => {
-      const { listen } = await import('@tauri-apps/api/event');
-      const unlisten = await listen<ModelConfig>('model-config-updated', (event) => {
-        console.log('[ConfigContext] Received model-config-updated event:', event.payload);
-        setModelConfig(event.payload);
+      const platform = await getPlatform();
+      const unlisten = await platform.settings.onModelConfigUpdated((config) => {
+        console.log('[ConfigContext] Received model-config-updated event:', config);
+        setModelConfig(config);
 
         // Update provider-specific key when config changes
-        if (event.payload.apiKey && event.payload.provider !== 'custom-openai') {
-          updateProviderApiKey(event.payload.provider, event.payload.apiKey);
+        if (config.apiKey && config.provider !== 'custom-openai') {
+          updateProviderApiKey(config.provider, config.apiKey);
         }
       });
       return unlisten;
     };
 
-    let cleanup: (() => void) | undefined;
-    setupListener().then(fn => cleanup = fn);
+    setupListener()
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          cleanup = fn;
+        }
+      })
+      .catch((error) => {
+        console.error('[ConfigContext] Failed to set up model-config-updated listener:', error);
+      });
 
     return () => {
+      cancelled = true;
       cleanup?.();
     };
   }, []);
@@ -432,10 +430,12 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     isLoadingRef.current = true;
     setIsLoadingPreferences(true);
     try {
+      const platform = await getPlatform();
+
       // Load notification settings from backend
       let settings: NotificationSettings | null = null;
       try {
-        settings = await invoke<NotificationSettings>('get_notification_settings');
+        settings = await platform.settings.getNotificationSettings();
         setNotificationSettings(settings);
       } catch (notifError) {
         console.error('[ConfigContext] Failed to load notification settings:', notifError);
@@ -445,9 +445,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
       // Load storage locations
       const [dbDir, modelsDir, recordingsDir] = await Promise.all([
-        invoke<string>('get_database_directory'),
-        invoke<string>('whisper_get_models_directory'),
-        invoke<string>('get_default_recordings_folder_path')
+        platform.system.getDatabaseDirectory(),
+        platform.models.whisper.getModelsDirectory(),
+        platform.system.getDefaultRecordingsFolderPath()
       ]);
 
       setStorageLocations({
@@ -469,7 +469,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   // Update notification settings
   const updateNotificationSettings = useCallback(async (settings: NotificationSettings) => {
     try {
-      await invoke('set_notification_settings', { settings });
+      const platform = await getPlatform();
+      await platform.settings.setNotificationSettings(settings);
       setNotificationSettings(settings);
     } catch (error) {
       console.error('[ConfigContext] Failed to update notification settings:', error);
@@ -484,9 +485,11 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('primaryLanguage', lang);
     }
     // Sync with Rust in-memory state for live recording
-    invoke('set_language_preference', { language: lang }).catch(err =>
-      console.error('Failed to sync language preference to Rust:', err)
-    );
+    getPlatform()
+      .then((platform) => platform.settings.setLanguagePreference(lang))
+      .catch(err =>
+        console.error('Failed to sync language preference to Rust:', err)
+      );
   }, []);
 
   const value: ConfigContextType = useMemo(() => ({

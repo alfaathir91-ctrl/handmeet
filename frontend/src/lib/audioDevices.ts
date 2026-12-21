@@ -1,13 +1,7 @@
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
+import type { AudioDevice } from '@/types/platform';
 
-export interface AudioDevice {
-  /** Exact device ID. Identity only: never shown to the user when a label exists. */
-  name: string;
-  device_type: 'Input' | 'Output';
-  /** Human-readable label. Absent on macOS/Windows. */
-  label?: string;
-  is_default?: boolean;
-}
+export type { AudioDevice };
 
 export interface SelectedDevices {
   micDevice: string | null;
@@ -62,7 +56,8 @@ function rememberLabels(devices: readonly AudioDevice[]): void {
 }
 
 export async function fetchAudioDevices(): Promise<AudioDevice[]> {
-  const devices = await invoke<AudioDevice[]>('get_audio_devices');
+  const platform = await getPlatform();
+  const devices = await platform.audio.listDevices();
   rememberLabels(devices);
   return devices;
 }

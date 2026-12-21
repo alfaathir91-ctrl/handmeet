@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ModelConfig } from '@/components/ModelSettingsModal';
-import { invoke as invokeTauri } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import Analytics from '@/lib/analytics';
 
@@ -24,7 +24,8 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
       setIsLoading(true);
       try {
         console.log('🔄 Fetching model configuration from database...');
-        const data = await invokeTauri('api_get_model_config', {}) as any;
+        const platform = await getPlatform();
+        const data = await platform.settings.getModelConfig() as any;
         if (data && data.provider !== null) {
           console.log('✅ Loaded model config from database:', {
             provider: data.provider,
@@ -36,9 +37,7 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
           // Fetch API key if not included and provider requires it
           if (data.provider !== 'ollama' && data.provider !== 'custom-openai' && !data.apiKey) {
             try {
-              const apiKeyData = await invokeTauri('api_get_api_key', {
-                provider: data.provider
-              }) as string;
+              const apiKeyData = await platform.settings.getApiKey(data.provider);
               data.apiKey = apiKeyData;
             } catch (err) {
               console.error('Failed to fetch API key:', err);
@@ -48,7 +47,7 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
           // Fetch custom OpenAI config if provider is custom-openai
           if (data.provider === 'custom-openai') {
             try {
-              const customConfig = await invokeTauri('api_get_custom_openai_config') as any;
+              const customConfig = await platform.settings.getCustomOpenAIConfig() as any;
               if (customConfig) {
                 data.customOpenAIDisplayName = customConfig.displayName || null;
                 data.customOpenAIEndpoint = customConfig.endpoint || null;
@@ -87,20 +86,30 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
 
   // Listen for model config updates from other components
   useEffect(() => {
-    const setupListener = async () => {
-      const { listen } = await import('@tauri-apps/api/event');
-      const unlisten = await listen<ModelConfig>('model-config-updated', (event) => {
-        console.log('Meeting details received model-config-updated event:', event.payload);
-        setModelConfig(event.payload);
-      });
+    let cleanup: (() => void) | undefined;
+    let cancelled = false;
 
-      return unlisten;
+    const setupListener = async () => {
+      try {
+        const platform = await getPlatform();
+        const unlisten = await platform.settings.onModelConfigUpdated((config) => {
+          console.log('Meeting details received model-config-updated event:', config);
+          setModelConfig(config);
+        });
+        if (cancelled) {
+          unlisten();
+        } else {
+          cleanup = unlisten;
+        }
+      } catch (error) {
+        console.error('Failed to set up model-config-updated listener:', error);
+      }
     };
 
-    let cleanup: (() => void) | undefined;
-    setupListener().then(fn => cleanup = fn);
+    setupListener();
 
     return () => {
+      cancelled = true;
       cleanup?.();
     };
   }, []);
@@ -131,7 +140,8 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
         );
       }
 
-      await invokeTauri('api_save_model_config', {
+      const platform = await getPlatform();
+      await platform.settings.saveModelConfig({
         provider: payload.provider,
         model: payload.model,
         whisperModel: payload.whisperModel,
@@ -143,8 +153,7 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
       setModelConfig(payload);
 
       // Emit event to sync other components
-      const { emit } = await import('@tauri-apps/api/event');
-      await emit('model-config-updated', payload);
+      await platform.settings.emitModelConfigUpdated(payload);
 
       toast.success("Summary settings Saved successfully");
 

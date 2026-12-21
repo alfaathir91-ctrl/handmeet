@@ -162,59 +162,72 @@ export function getRecommendedModel(systemSpecs?: { ram: number; cores: number }
   return 'parakeet-tdt-0.6b-v3-int8';
 }
 
-// Tauri command wrappers for Parakeet backend
-import { invoke } from '@tauri-apps/api/core';
+// Platform command wrappers for Parakeet backend
+import { getPlatform } from '@/platform';
 
 export class ParakeetAPI {
   static async init(): Promise<void> {
-    await invoke('parakeet_init');
+    const { models } = await getPlatform();
+    await models.parakeet.init();
   }
 
   static async getAvailableModels(): Promise<ParakeetModelInfo[]> {
-    return await invoke('parakeet_get_available_models');
+    const { models } = await getPlatform();
+    return await models.parakeet.getAvailableModels();
   }
 
   static async loadModel(modelName: string): Promise<void> {
-    await invoke('parakeet_load_model', { modelName });
+    const { models } = await getPlatform();
+    await models.parakeet.loadModel(modelName);
   }
 
   static async getCurrentModel(): Promise<string | null> {
-    return await invoke('parakeet_get_current_model');
+    const { models } = await getPlatform();
+    return await models.parakeet.getCurrentModel();
   }
 
   static async isModelLoaded(): Promise<boolean> {
-    return await invoke('parakeet_is_model_loaded');
+    const { models } = await getPlatform();
+    return await models.parakeet.isModelLoaded();
   }
 
   static async transcribeAudio(audioData: number[]): Promise<string> {
-    return await invoke('parakeet_transcribe_audio', { audioData });
+    const { models } = await getPlatform();
+    return await models.parakeet.transcribeAudio(audioData);
   }
 
   static async getModelsDirectory(): Promise<string> {
-    return await invoke('parakeet_get_models_directory');
+    const { models } = await getPlatform();
+    return await models.parakeet.getModelsDirectory();
   }
 
   static async downloadModel(modelName: string): Promise<void> {
-    await invoke('parakeet_download_model', { modelName });
+    const { models } = await getPlatform();
+    await models.parakeet.downloadModel(modelName);
   }
 
   static async cancelDownload(modelName: string): Promise<CancelDownloadOutcome> {
-    return await invoke('parakeet_cancel_download', { modelName });
+    const { models } = await getPlatform();
+    return await models.parakeet.cancelDownload(modelName);
   }
 
   static async deleteCorruptedModel(modelName: string): Promise<string> {
-    return await invoke('parakeet_delete_corrupted_model', { modelName });
+    const { models } = await getPlatform();
+    return await models.parakeet.deleteCorruptedModel(modelName);
   }
 
   static async hasAvailableModels(): Promise<boolean> {
-    return await invoke('parakeet_has_available_models');
+    const { models } = await getPlatform();
+    return await models.parakeet.hasAvailableModels();
   }
 
   static async validateModelReady(): Promise<string> {
-    return await invoke('parakeet_validate_model_ready');
+    const { models } = await getPlatform();
+    return await models.parakeet.validateModelReady();
   }
 
   static async openModelsFolder(): Promise<void> {
-    await invoke('open_parakeet_models_folder');
+    const { models } = await getPlatform();
+    await models.parakeet.openModelsFolder();
   }
 }

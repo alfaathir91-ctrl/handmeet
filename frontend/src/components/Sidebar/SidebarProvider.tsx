@@ -3,7 +3,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Analytics from '@/lib/analytics';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
+import type { TranscriptSearchResult } from '@/types/platform';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import type { SummaryProcessResponse } from '@/types';
 
@@ -22,13 +23,6 @@ export interface CurrentMeeting {
 }
 
 // Search result type for transcript search
-interface TranscriptSearchResult {
-  id: string;
-  title: string;
-  matchContext: string;
-  timestamp: string;
-}
-
 interface SummaryPoll {
   processId: string;
   timer: NodeJS.Timeout;
@@ -99,7 +93,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const sync = () => {
-      invoke<string | null>('doodle_sync').then(path => {
+      getPlatform().then((platform) => platform.system.doodleSync()).then(path => {
         setDoodlePath(path);
         setDoodleDate(new Date().toISOString().slice(0, 10));
       }).catch(() => setDoodlePath(null));
@@ -114,7 +108,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const fetchMeetings = React.useCallback(async () => {
     if (serverAddress) {
       try {
-        const meetings = await invoke('api_get_meetings') as Array<{ id: string, title: string }>;
+        const platform = await getPlatform();
+        const meetings = await platform.meetings.list();
         const transformedMeetings = meetings.map((meeting: any) => ({
           id: meeting.id,
           title: meeting.title
@@ -202,7 +197,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
       setIsSearching(true);
 
 
-      const results = await invoke('api_search_transcripts', { query }) as TranscriptSearchResult[];
+      const platform = await getPlatform();
+      const results = await platform.meetings.searchTranscripts(query);
       setSearchResults(results);
     } catch (error) {
       console.error('Error searching transcripts:', error);
@@ -254,7 +250,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        const result = await invoke<SummaryProcessResponse>('api_get_summary', { meetingId });
+        const platform = await getPlatform();
+        const result = await platform.meetings.getSummary(meetingId);
         const current = summaryPollsRef.current.get(meetingId);
         if (current !== entry || result.start !== processId) {
           return;

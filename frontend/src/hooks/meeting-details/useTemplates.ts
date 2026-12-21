@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { invoke as invokeTauri } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import Analytics from '@/lib/analytics';
 
@@ -15,11 +15,8 @@ export function useTemplates() {
   useEffect(() => {
     const fetchTemplates = async () => {
       try {
-        const templates = await invokeTauri('api_list_templates') as Array<{
-          id: string;
-          name: string;
-          description: string;
-        }>;
+        const platform = await getPlatform();
+        const templates = await platform.meetings.listTemplates();
         console.log('Available templates:', templates);
         setAvailableTemplates(templates);
       } catch (error) {

@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 
 export interface RawModelInfo {
   name: string;
@@ -47,7 +47,8 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
 
     // Fetch Whisper models
     try {
-      const whisperModels = await invoke<RawModelInfo[]>('whisper_get_available_models');
+      const platform = await getPlatform();
+      const whisperModels = await platform.models.whisper.getAvailableModels() as unknown as RawModelInfo[];
       const availableWhisper = whisperModels
         .filter((m) => m.status === 'Available')
         .map((m) => ({
@@ -63,7 +64,8 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
 
     // Fetch Parakeet models
     try {
-      const parakeetModels = await invoke<RawModelInfo[]>('parakeet_get_available_models');
+      const platform = await getPlatform();
+      const parakeetModels = await platform.models.parakeet.getAvailableModels() as unknown as RawModelInfo[];
       const availableParakeet = parakeetModels
         .filter((m) => m.status === 'Available')
         .map((m) => ({

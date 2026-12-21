@@ -1,16 +1,9 @@
 "use client";
 import { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Speaker, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-
-interface AudioOutputInfo {
-  device_name: string;
-  is_bluetooth: boolean;
-  sample_rate: number | null;
-  device_type: string;
-}
 
 interface BluetoothPlaybackWarningProps {
   /** Check interval in milliseconds (default: 5000ms / 5 seconds) */
@@ -32,7 +25,8 @@ export function BluetoothPlaybackWarning({
 
     const checkAudioOutput = async () => {
       try {
-        const outputInfo = await invoke<AudioOutputInfo>('get_active_audio_output');
+        const platform = await getPlatform();
+        const outputInfo = await platform.audio.getActiveAudioOutput();
 
         if (outputInfo.is_bluetooth) {
           setIsBluetoothActive(true);

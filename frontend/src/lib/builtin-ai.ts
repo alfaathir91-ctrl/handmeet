@@ -60,39 +60,47 @@ export function getStatusLabel(status: BuiltInModelStatus): string {
   }
 }
 
-// Tauri command wrappers for Built-in AI backend
-import { invoke } from '@tauri-apps/api/core';
+// Platform command wrappers for Built-in AI backend
+import { getPlatform } from '@/platform';
 
 export class BuiltInAIAPI {
   static async listModels(): Promise<BuiltInModelInfo[]> {
-    return await invoke('builtin_ai_list_models');
+    const { models } = await getPlatform();
+    return await models.builtinAi.listModels();
   }
 
   static async getModelInfo(modelName: string): Promise<BuiltInModelInfo | null> {
-    return await invoke('builtin_ai_get_model_info', { modelName });
+    const { models } = await getPlatform();
+    return await models.builtinAi.getModelInfo(modelName);
   }
 
   static async isModelReady(modelName: string, refresh: boolean = false): Promise<boolean> {
-    return await invoke('builtin_ai_is_model_ready', { modelName, refresh });
+    const { models } = await getPlatform();
+    return await models.builtinAi.isModelReady(modelName, refresh);
   }
 
   static async getAvailableModel(): Promise<string | null> {
-    return await invoke('builtin_ai_get_available_summary_model');
+    const { models } = await getPlatform();
+    return await models.builtinAi.getAvailableModel();
   }
 
   static async downloadModel(modelName: string): Promise<void> {
-    await invoke('builtin_ai_download_model', { modelName });
+    const { models } = await getPlatform();
+    await models.builtinAi.downloadModel(modelName);
   }
 
   static async cancelDownload(modelName: string): Promise<void> {
-    await invoke('builtin_ai_cancel_download', { modelName });
+    const { models } = await getPlatform();
+    await models.builtinAi.cancelDownload(modelName);
   }
 
   static async deleteModel(modelName: string): Promise<void> {
-    await invoke('builtin_ai_delete_model', { modelName });
+    const { models } = await getPlatform();
+    await models.builtinAi.deleteModel(modelName);
   }
 
   static async getModelsDirectory(): Promise<string> {
-    return await invoke('builtin_ai_get_models_directory');
+    const { models } = await getPlatform();
+    return await models.builtinAi.getModelsDirectory();
   }
 }

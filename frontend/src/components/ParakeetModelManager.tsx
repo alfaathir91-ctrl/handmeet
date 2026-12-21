@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { listen } from '@tauri-apps/api/event';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   ModelStatus,
   ParakeetAPI,
-  ParakeetDownloadProgressEvent,
   ParakeetModelInfo,
   formatFileSize,
   getModelDisplayInfo,
@@ -92,11 +90,24 @@ export function ParakeetModelManager({
     const setupListeners = async () => {
       console.log('[ParakeetModelManager] Setting up event listeners...');
 
+      const platform = await getPlatform().catch((reason) => {
+        if (!disposed) {
+          const message = reason instanceof Error
+            ? reason.message
+            : typeof reason === 'string'
+              ? reason
+              : 'Failed to listen for Parakeet model updates';
+          setError(message);
+          setLoading(false);
+        }
+        return null;
+      });
+      if (disposed || !platform) return;
+
       const registrations = await Promise.allSettled([
-        listen<ParakeetDownloadProgressEvent>(
-          'parakeet-model-download-progress',
+        platform.models.onParakeetDownloadProgress(
           (event) => {
-            const { modelName, progress, status } = event.payload;
+            const { modelName, progress, status } = event;
             if (status === 'cancelled') {
               latestStatusByModelRef.current.set(modelName, 'Missing');
               progressThrottleRef.current.delete(modelName);
@@ -143,10 +154,9 @@ export function ParakeetModelManager({
             }
           }
         ),
-        listen<{ modelName: string }>(
-          'parakeet-model-download-complete',
+        platform.models.onParakeetDownloadComplete(
           (event) => {
-            const { modelName } = event.payload;
+            const { modelName } = event;
             const displayInfo = getModelDisplayInfo(modelName);
             const displayName = displayInfo?.friendlyName || modelName;
             latestStatusByModelRef.current.set(modelName, 'Available');
@@ -183,10 +193,9 @@ export function ParakeetModelManager({
             }
           }
         ),
-        listen<{ modelName: string; error: string }>(
-          'parakeet-model-download-error',
+        platform.models.onParakeetDownloadError(
           (event) => {
-            const { modelName, error } = event.payload;
+            const { modelName, error } = event;
             const displayInfo = getModelDisplayInfo(modelName);
             const displayName = displayInfo?.friendlyName || modelName;
             latestStatusByModelRef.current.set(modelName, { Error: error });
@@ -257,7 +266,8 @@ export function ParakeetModelManager({
 
   const saveModelSelection = async (modelName: string) => {
     try {
-      await invoke('api_save_transcript_config', {
+      const platform = await getPlatform();
+      await platform.settings.saveTranscriptConfig({
         provider: 'parakeet',
         model: modelName,
         apiKey: null

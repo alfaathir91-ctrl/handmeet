@@ -54,6 +54,7 @@ const invoke = mock(async (command: string, args?: Record<string, unknown>): Pro
   throw new Error(`Unexpected command: ${command}`);
 });
 mock.module('@tauri-apps/api/core', () => ({ ...originalCore, invoke }));
+const { resetPlatformForTesting } = await import('../../src/platform');
 const { SidebarProvider } = await import('../../src/components/Sidebar/SidebarProvider');
 const { useSummaryGeneration } = await import('../../src/hooks/meeting-details/useSummaryGeneration');
 const { useMeetingData } = await import('../../src/hooks/meeting-details/useMeetingData');
@@ -82,7 +83,15 @@ let nextTimer = 0;
 const realSetInterval = globalThis.setInterval;
 const realClearInterval = globalThis.clearInterval;
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 beforeEach(() => {
+  // The platform adapter is Tauri-backed in this test; the @tauri-apps/api/core
+  // mock below provides the invoke handlers.
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }),
+  });
+  resetPlatformForTesting();
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
@@ -102,8 +111,11 @@ afterEach(async () => {
   renderer = undefined;
   globalThis.setInterval = realSetInterval;
   globalThis.clearInterval = realClearInterval;
+  resetPlatformForTesting();
   if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
   else Reflect.deleteProperty(globalThis, 'document');
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
 });
 async function show() {
   await act(async () => {

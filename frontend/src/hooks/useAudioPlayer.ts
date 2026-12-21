@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 
 export const useAudioPlayer = (audioPath: string | null) => {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -72,10 +72,9 @@ export const useAudioPlayer = (audioPath: string | null) => {
 
       console.log('Loading audio from:', audioPath);
       
-      // Read the file using Tauri command
-      const result = await invoke<number[]>('read_audio_file', { 
-        filePath: audioPath 
-      });
+      // Read the file using the platform audio port
+      const platform = await getPlatform();
+      const result = await platform.audio.readAudioFile(audioPath);
       
       if (!result || result.length === 0) {
         throw new Error('Empty audio data received');

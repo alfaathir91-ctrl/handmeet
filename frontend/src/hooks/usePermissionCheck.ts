@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { fetchAudioDevices } from '@/lib/audioDevices';
 
 export interface PermissionStatus {
@@ -63,7 +63,8 @@ export function usePermissionCheck() {
   const requestPermissions = async () => {
     try {
       // Trigger audio permission by trying to access devices
-      await invoke('get_audio_devices');
+      const platform = await getPlatform();
+      await platform.audio.listDevices();
 
       // Recheck after triggering
       setTimeout(() => {

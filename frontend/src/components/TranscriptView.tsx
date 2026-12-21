@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ConfidenceIndicator } from './ConfidenceIndicator';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { RecordingStatusBar } from './RecordingStatusBar';
+import { getPlatform } from '@/platform';
 import { motion, AnimatePresence } from 'framer-motion';
 
 interface TranscriptViewProps {
@@ -149,12 +150,22 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({ transcripts, isR
   // Listen for speech-detected event
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
 
     const setupListener = async () => {
-      const { listen } = await import('@tauri-apps/api/event');
-      unsubscribe = await listen<SpeechDetectedEvent>('speech-detected', () => {
-        setSpeechDetected(true);
-      });
+      try {
+        const platform = await getPlatform();
+        const unlisten = await platform.transcripts.onSpeechDetected(() => {
+          setSpeechDetected(true);
+        });
+        if (cancelled) {
+          unlisten();
+        } else {
+          unsubscribe = unlisten;
+        }
+      } catch (error) {
+        console.error('Failed to set up speech-detected listener:', error);
+      }
     };
 
     if (isRecording) {
@@ -165,6 +176,7 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({ transcripts, isR
     }
 
     return () => {
+      cancelled = true;
       if (unsubscribe) {
         unsubscribe();
       }

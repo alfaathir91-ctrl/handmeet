@@ -41,6 +41,7 @@ mock.module('../../src/lib/summary-language-preferences', () => ({
   detectAndCacheSummaryLanguage: async () => ({ language: 'en' }),
   readMeetingSummaryLanguage: async () => ({ language: 'en', storage: 'metadata' }),
 }));
+const { resetPlatformForTesting } = await import('../../src/platform');
 const { SidebarProvider, useSidebar } = await import('../../src/components/Sidebar/SidebarProvider');
 const { useSummaryGeneration } = await import('../../src/hooks/meeting-details/useSummaryGeneration');
 
@@ -70,7 +71,15 @@ let nextTimer = 0;
 const realSetInterval = globalThis.setInterval;
 const realClearInterval = globalThis.clearInterval;
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 beforeEach(() => {
+  // The platform adapter is Tauri-backed in this test; the @tauri-apps/api/core
+  // mock below provides the invoke handlers.
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }),
+  });
+  resetPlatformForTesting();
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
@@ -89,8 +98,11 @@ afterEach(async () => {
   if (renderer) await act(async () => renderer.unmount());
   globalThis.setInterval = realSetInterval;
   globalThis.clearInterval = realClearInterval;
+  resetPlatformForTesting();
   if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
   else Reflect.deleteProperty(globalThis, 'document');
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
 });
 async function show(initialSummary: SummaryProcessResponse | null, meetingId = 'meeting-a') {
   await act(async () => {

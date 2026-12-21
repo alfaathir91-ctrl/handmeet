@@ -278,59 +278,72 @@ export function getRecommendedModel(systemSpecs?: { ram: number; cores: number }
   return 'small'; // Lower-spec system
 }
 
-// Tauri command wrappers for whisper-rs backend
-import { invoke } from '@tauri-apps/api/core';
+// Platform command wrappers for whisper-rs backend
+import { getPlatform } from '@/platform';
 
 export class WhisperAPI {
   static async init(): Promise<void> {
-    await invoke('whisper_init');
+    const { models } = await getPlatform();
+    await models.whisper.init();
   }
 
   static async getAvailableModels(): Promise<ModelInfo[]> {
-    return await invoke('whisper_get_available_models');
+    const { models } = await getPlatform();
+    return await models.whisper.getAvailableModels();
   }
 
   static async loadModel(modelName: string): Promise<void> {
-    await invoke('whisper_load_model', { modelName });
+    const { models } = await getPlatform();
+    await models.whisper.loadModel(modelName);
   }
 
   static async getCurrentModel(): Promise<string | null> {
-    return await invoke('whisper_get_current_model');
+    const { models } = await getPlatform();
+    return await models.whisper.getCurrentModel();
   }
 
   static async isModelLoaded(): Promise<boolean> {
-    return await invoke('whisper_is_model_loaded');
+    const { models } = await getPlatform();
+    return await models.whisper.isModelLoaded();
   }
 
   static async transcribeAudio(audioData: number[]): Promise<string> {
-    return await invoke('whisper_transcribe_audio', { audioData });
+    const { models } = await getPlatform();
+    return await models.whisper.transcribeAudio(audioData);
   }
 
   static async getModelsDirectory(): Promise<string> {
-    return await invoke('whisper_get_models_directory');
+    const { models } = await getPlatform();
+    return await models.whisper.getModelsDirectory();
   }
 
   static async downloadModel(modelName: string): Promise<void> {
-    await invoke('whisper_download_model', { modelName });
+    const { models } = await getPlatform();
+    await models.whisper.downloadModel(modelName);
   }
 
   static async cancelDownload(modelName: string): Promise<CancelDownloadOutcome> {
-    return await invoke<CancelDownloadOutcome>('whisper_cancel_download', { modelName });
+    const { models } = await getPlatform();
+    return await models.whisper.cancelDownload(modelName);
   }
 
   static async deleteCorruptedModel(modelName: string): Promise<string> {
-    return await invoke('whisper_delete_corrupted_model', { modelName });
+    const { models } = await getPlatform();
+    return await models.whisper.deleteCorruptedModel(modelName);
   }
 
   static async hasAvailableModels(): Promise<boolean> {
-    return await invoke('whisper_has_available_models');
+    const { models } = await getPlatform();
+    return await models.whisper.hasAvailableModels();
   }
 
   static async validateModelReady(): Promise<string> {
-    return await invoke('whisper_validate_model_ready');
+    const { models } = await getPlatform();
+    return await models.whisper.validateModelReady();
   }
 
   static async openModelsFolder(): Promise<void> {
-    await invoke('open_models_folder');
+    const { models } = await getPlatform();
+    await models.whisper.openModelsFolder();
   }
 }

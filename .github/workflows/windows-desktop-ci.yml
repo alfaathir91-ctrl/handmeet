@@ -1,0 +1,206 @@
+name: Windows Desktop CI
+
+# Build and test only: no release, signing, publishing or deployment.
+# Rust is pinned to 1.99.1 because cargo 1.100 moved build-script OUT_DIR one
+# level deeper, which tauri-build 2.6.1 and ort-sys 2.0.0-rc.10 do not expect.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-desktop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  frontend:
+    name: Frontend checks
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.5.0'
+
+      - name: Run Bun tests
+        working-directory: frontend
+        run: bun test --isolate
+
+      - name: Type check
+        working-directory: frontend
+        run: pnpm exec tsc --noEmit --incremental false
+
+      - name: Build frontend
+        working-directory: frontend
+        run: pnpm build
+
+  desktop:
+    name: Desktop build and Rust tests
+    needs: frontend
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-msvc-x86_64-rust-1.99.1
+
+      - name: Cache FFmpeg binary
+        uses: actions/cache@v4
+        with:
+          path: frontend/src-tauri/binaries/ffmpeg-*.exe
+          key: ${{ runner.os }}-ffmpeg-${{ hashFiles('frontend/src-tauri/build.rs', 'frontend/src-tauri/build/ffmpeg.rs') }}
+
+      - name: Cache Windows ONNX Runtime
+        uses: actions/cache@v4
+        with:
+          path: frontend/src-tauri/binaries/onnxruntime
+          key: ${{ runner.os }}-onnxruntime-x86_64-pc-windows-msvc-${{ hashFiles('frontend/src-tauri/build/onnxruntime.rs') }}
+
+      - name: Build llama-helper sidecar
+        shell: pwsh
+        env:
+          # llama.cpp's bundled cpp-httplib does not compile against OpenSSL 4.
+          CMAKE_DISABLE_FIND_PACKAGE_OpenSSL: 'TRUE'
+        run: cargo build --release --locked -p llama-helper --target x86_64-pc-windows-msvc
+
+      - name: Stage llama-helper sidecar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path frontend/src-tauri/binaries | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/llama-helper.exe frontend/src-tauri/binaries/llama-helper-x86_64-pc-windows-msvc.exe
+          Get-ChildItem frontend/src-tauri/binaries
+
+      - name: Build frontend for Rust tests
+        working-directory: frontend
+        run: pnpm build
+
+      - name: Run Rust tests
+        run: cargo test --release --locked -p meetily --lib --target x86_64-pc-windows-msvc
+
+      - name: Build Tauri application (no bundle, no updater artifacts)
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          $configPath = Join-Path $env:RUNNER_TEMP 'tauri-ci-override.json'
+          '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content $configPath -Encoding utf8
+          pnpm tauri build --no-bundle --target x86_64-pc-windows-msvc --config $configPath
+
+      - name: Stage smoke test artifact
+        shell: pwsh
+        run: |
+          $artifact = Join-Path $env:RUNNER_TEMP 'ci-artifact'
+          $release = 'target/x86_64-pc-windows-msvc/release'
+          New-Item -ItemType Directory -Force -Path $artifact | Out-Null
+
+          $llamaHelper = 'frontend/src-tauri/binaries/llama-helper-x86_64-pc-windows-msvc.exe'
+          $ffmpeg = 'frontend/src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe'
+          $onnxDll = 'frontend/src-tauri/binaries/onnxruntime/onnxruntime.dll'
+          $required = @("$release/meetily.exe", $llamaHelper, $ffmpeg, $onnxDll)
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) { throw "Required smoke-test file missing: $path" }
+          }
+
+          Copy-Item "$release/meetily.exe" $artifact
+          Copy-Item $llamaHelper "$artifact/llama-helper.exe"
+          Copy-Item $ffmpeg "$artifact/ffmpeg.exe"
+          Copy-Item 'frontend/src-tauri/binaries/onnxruntime/*.dll' $artifact
+          Copy-Item 'frontend/src-tauri/binaries/onnxruntime/onnxruntime-LICENSE.txt' $artifact -ErrorAction SilentlyContinue
+          Get-ChildItem $release -Filter '*.dll' -ErrorAction SilentlyContinue |
+            Copy-Item -Destination $artifact -ErrorAction SilentlyContinue
+          if (Test-Path 'frontend/src-tauri/templates') {
+            Copy-Item 'frontend/src-tauri/templates' $artifact -Recurse
+          }
+
+          @(
+            'HandMeet / Meetily Windows smoke test artifact',
+            '',
+            'Keep every file in this folder together. WebView2 runtime and the',
+            'Microsoft Visual C++ 2015-2022 Redistributable are required.',
+            '',
+            'Smoke test:',
+            '1. Run meetily.exe.',
+            '2. Complete onboarding.',
+            '3. Start microphone recording, speak 10-15 seconds, stop.',
+            '4. Verify the audio file exists and plays.',
+            '5. Verify the transcript appears and is saved.',
+            '6. Pause and resume during recording.',
+            '7. Optional: start with microphone + system audio.',
+            '8. Optional: kill the process and verify checkpoint recovery.',
+            '9. Optional: generate a summary with a local Ollama model.',
+            '10. Logs: %APPDATA%\com.meetily.ai\logs\',
+            '',
+            'WARNING: this is an unsigned executable built from a pull request.',
+            'Only run it if you trust the source branch.',
+            '',
+            'Recording was NOT exercised on the CI runner (no audio devices).'
+          ) | Set-Content "$artifact/README-SMOKE-TEST.txt" -Encoding utf8
+
+          Get-ChildItem $artifact | Format-Table Name, Length
+
+      - name: Upload smoke test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meetily-windows-x64-ci-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-artifact/
+          if-no-files-found: error
+          retention-days: 7
