@@ -135,6 +135,9 @@ jobs:
         run: pnpm build
 
       - name: Run Rust tests
+        env:
+          # Pin ort to the bundled ONNX Runtime 1.22 instead of the runner's ambient DLL.
+          ORT_DYLIB_PATH: ${{ github.workspace }}/frontend/src-tauri/binaries/onnxruntime/onnxruntime.dll
         run: cargo test --release --locked -p meetily --lib --target x86_64-pc-windows-msvc
 
       - name: Build Tauri application (no bundle, no updater artifacts)

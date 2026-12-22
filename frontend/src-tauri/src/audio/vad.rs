@@ -36,6 +36,9 @@ impl ContinuousVadProcessor {
     pub fn new(input_sample_rate: u32, redemption_time_ms: u32) -> Result<Self> {
         crate::ensure_onnx_runtime_available()?;
 
+        #[cfg(test)]
+        tests::init_test_onnx_runtime();
+
         // Use STRICT settings to prevent silence from reaching Whisper
         let mut config = VadConfig::default();
         config.sample_rate = VAD_SAMPLE_RATE as usize;
@@ -436,6 +439,45 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pin ONNX Runtime to the DLL staged by `build/onnxruntime.rs` on Windows.
+    /// Without this, tests load whatever `onnxruntime.dll` the host provides
+    /// (GitHub Windows runners ship an incompatible 1.17.1) and `ort` panics.
+    #[cfg(target_os = "windows")]
+    pub(super) fn init_test_onnx_runtime() {
+        use std::sync::OnceLock;
+        static INIT: OnceLock<()> = OnceLock::new();
+        INIT.get_or_init(|| {
+            let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("binaries")
+                .join("onnxruntime")
+                .join("onnxruntime.dll");
+            if runtime.exists() {
+                match ort::init_from(runtime.to_string_lossy().into_owned())
+                    .with_telemetry(false)
+                    .commit()
+                {
+                    Ok(true) => {}
+                    Ok(false) => eprintln!(
+                        "ONNX Runtime test environment was already initialized; pin to {} not applied",
+                        runtime.display()
+                    ),
+                    Err(error) => eprintln!(
+                        "Failed to pin ONNX Runtime to {}: {error}",
+                        runtime.display()
+                    ),
+                }
+            } else {
+                eprintln!(
+                    "ONNX Runtime not staged at {}; VAD tests will use the ambient runtime",
+                    runtime.display()
+                );
+            }
+        });
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub(super) fn init_test_onnx_runtime() {}
 
     /// Generate synthetic speech-like audio with alternating speech/silence
     fn generate_test_audio_with_speech(duration_seconds: f32, sample_rate: u32) -> Vec<f32> {
