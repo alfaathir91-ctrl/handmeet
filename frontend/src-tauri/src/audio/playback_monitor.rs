@@ -13,6 +13,13 @@ pub struct AudioOutputInfo {
     pub device_type: String,
 }
 
+/// Convert an optional device into the same error the platform getters used
+/// to return inline. Kept separate so the no-device path is unit-testable
+/// without opening real audio hardware.
+fn require_output_device<T>(device: Option<T>) -> Result<T> {
+    device.ok_or_else(|| anyhow::anyhow!("No default output device found"))
+}
+
 /// Get information about the current audio output device
 pub async fn get_active_audio_output() -> Result<AudioOutputInfo> {
     #[cfg(target_os = "macos")]
@@ -32,21 +39,7 @@ pub async fn get_active_audio_output() -> Result<AudioOutputInfo> {
 }
 
 #[cfg(target_os = "macos")]
-async fn get_macos_output() -> Result<AudioOutputInfo> {
-    use cpal::traits::{DeviceTrait, HostTrait};
-
-    // Get default output device using cpal
-    let host = cpal::default_host();
-    let device = host.default_output_device()
-        .ok_or_else(|| anyhow::anyhow!("No default output device found"))?;
-
-    let device_name = device.name().unwrap_or_else(|_| "Unknown".to_string());
-
-    // Get sample rate
-    let sample_rate = device.default_output_config()
-        .ok()
-        .map(|config| config.sample_rate().0);
-
+fn classify_macos_output(device_name: &str) -> (bool, &'static str) {
     // Heuristic: Check if device name contains bluetooth-related keywords
     let name_lower = device_name.to_lowercase();
     let is_bluetooth = name_lower.contains("airpods")
@@ -60,12 +53,32 @@ async fn get_macos_output() -> Result<AudioOutputInfo> {
         || name_lower.contains("anker");
 
     let device_type = if name_lower.contains("speaker") || name_lower.contains("display") {
-        "Speaker".to_string()
+        "Speaker"
     } else if name_lower.contains("headphone") || name_lower.contains("airpod") || name_lower.contains("earbud") {
-        "Headphones".to_string()
+        "Headphones"
     } else {
-        "Unknown".to_string()
+        "Unknown"
     };
+
+    (is_bluetooth, device_type)
+}
+
+#[cfg(target_os = "macos")]
+async fn get_macos_output() -> Result<AudioOutputInfo> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+
+    // Get default output device using cpal
+    let host = cpal::default_host();
+    let device = require_output_device(host.default_output_device())?;
+
+    let device_name = device.name().unwrap_or_else(|_| "Unknown".to_string());
+
+    // Get sample rate
+    let sample_rate = device.default_output_config()
+        .ok()
+        .map(|config| config.sample_rate().0);
+
+    let (is_bluetooth, device_type) = classify_macos_output(&device_name);
 
     debug!("Active output device: {} (Bluetooth: {}, Type: {}, Rate: {:?} Hz)",
            device_name, is_bluetooth, device_type, sample_rate);
@@ -74,24 +87,12 @@ async fn get_macos_output() -> Result<AudioOutputInfo> {
         device_name,
         is_bluetooth,
         sample_rate,
-        device_type,
+        device_type: device_type.to_string(),
     })
 }
 
 #[cfg(target_os = "windows")]
-async fn get_windows_output() -> Result<AudioOutputInfo> {
-    use cpal::traits::{DeviceTrait, HostTrait};
-
-    let host = cpal::default_host();
-    let device = host.default_output_device()
-        .ok_or_else(|| anyhow::anyhow!("No default output device found"))?;
-
-    let device_name = device.name().unwrap_or_else(|_| "Unknown".to_string());
-
-    let sample_rate = device.default_output_config()
-        .ok()
-        .map(|config| config.sample_rate().0);
-
+fn classify_windows_output(device_name: &str) -> (bool, &'static str) {
     // Windows Bluetooth detection
     let name_lower = device_name.to_lowercase();
     let is_bluetooth = name_lower.contains("bluetooth")
@@ -102,19 +103,59 @@ async fn get_windows_output() -> Result<AudioOutputInfo> {
         || name_lower.contains("headset");
 
     let device_type = if name_lower.contains("speaker") {
-        "Speaker".to_string()
+        "Speaker"
     } else if name_lower.contains("headphone") || name_lower.contains("headset") {
-        "Headphones".to_string()
+        "Headphones"
     } else {
-        "Unknown".to_string()
+        "Unknown"
     };
+
+    (is_bluetooth, device_type)
+}
+
+#[cfg(target_os = "windows")]
+async fn get_windows_output() -> Result<AudioOutputInfo> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+
+    let host = cpal::default_host();
+    let device = require_output_device(host.default_output_device())?;
+
+    let device_name = device.name().unwrap_or_else(|_| "Unknown".to_string());
+
+    let sample_rate = device.default_output_config()
+        .ok()
+        .map(|config| config.sample_rate().0);
+
+    let (is_bluetooth, device_type) = classify_windows_output(&device_name);
 
     Ok(AudioOutputInfo {
         device_name,
         is_bluetooth,
         sample_rate,
-        device_type,
+        device_type: device_type.to_string(),
     })
+}
+
+#[cfg(target_os = "linux")]
+fn classify_linux_output(device_name: &str) -> (bool, &'static str) {
+    // Linux Bluetooth detection (PulseAudio/PipeWire naming)
+    let name_lower = device_name.to_lowercase();
+    let is_bluetooth = name_lower.contains("bluez")
+        || name_lower.contains("bluetooth")
+        || name_lower.contains("wireless")
+        || name_lower.contains("a2dp")
+        || name_lower.contains("airpods")
+        || name_lower.contains("wh-");
+
+    let device_type = if name_lower.contains("speaker") {
+        "Speaker"
+    } else if name_lower.contains("headphone") || name_lower.contains("headset") {
+        "Headphones"
+    } else {
+        "Unknown"
+    };
+
+    (is_bluetooth, device_type)
 }
 
 #[cfg(target_os = "linux")]
@@ -130,8 +171,7 @@ async fn get_linux_output() -> Result<AudioOutputInfo> {
             .unwrap_or_else(|e| e.into_inner());
 
         let host = cpal::default_host();
-        let device = host.default_output_device()
-            .ok_or_else(|| anyhow::anyhow!("No default output device found"))?;
+        let device = require_output_device(host.default_output_device())?;
 
         let name = device.name().unwrap_or_else(|_| "Unknown".to_string());
         let rate = device.default_output_config()
@@ -140,28 +180,13 @@ async fn get_linux_output() -> Result<AudioOutputInfo> {
         (name, rate)
     };
 
-    // Linux Bluetooth detection (PulseAudio/PipeWire naming)
-    let name_lower = device_name.to_lowercase();
-    let is_bluetooth = name_lower.contains("bluez")
-        || name_lower.contains("bluetooth")
-        || name_lower.contains("wireless")
-        || name_lower.contains("a2dp")
-        || name_lower.contains("airpods")
-        || name_lower.contains("wh-");
-
-    let device_type = if name_lower.contains("speaker") {
-        "Speaker".to_string()
-    } else if name_lower.contains("headphone") || name_lower.contains("headset") {
-        "Headphones".to_string()
-    } else {
-        "Unknown".to_string()
-    };
+    let (is_bluetooth, device_type) = classify_linux_output(&device_name);
 
     Ok(AudioOutputInfo {
         device_name,
         is_bluetooth,
         sample_rate,
-        device_type,
+        device_type: device_type.to_string(),
     })
 }
 
@@ -169,12 +194,56 @@ async fn get_linux_output() -> Result<AudioOutputInfo> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn missing_output_device_is_reported() {
+        let error = require_output_device::<()>(None).unwrap_err();
+        assert_eq!(error.to_string(), "No default output device found");
+        assert_eq!(require_output_device(Some(7)).unwrap(), 7);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn classifies_macos_output_names() {
+        assert_eq!(classify_macos_output("AirPods Pro"), (true, "Headphones"));
+        assert_eq!(classify_macos_output("MacBook Pro Speakers"), (false, "Speaker"));
+        assert_eq!(classify_macos_output("WH-1000XM5"), (true, "Unknown"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn classifies_windows_output_names() {
+        assert_eq!(classify_windows_output("Speakers (Realtek)"), (false, "Speaker"));
+        assert_eq!(classify_windows_output("Bluetooth Headset"), (true, "Headphones"));
+        assert_eq!(classify_windows_output("AirPods Pro"), (true, "Unknown"));
+        assert_eq!(classify_windows_output("WH-1000XM5"), (true, "Unknown"));
+        assert_eq!(classify_windows_output("Wireless Headphones"), (true, "Headphones"));
+        assert_eq!(classify_windows_output("HDMI Output"), (false, "Unknown"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn classifies_linux_output_names() {
+        assert_eq!(classify_linux_output("bluez_output.00_11_22"), (true, "Unknown"));
+        assert_eq!(classify_linux_output("Built-in Audio Analog Stereo"), (false, "Unknown"));
+        assert_eq!(classify_linux_output("A2DP Headphones"), (true, "Headphones"));
+    }
+
+    /// Opens real audio hardware, so it is excluded from ordinary CI runs.
+    /// Run on a machine with an audio output device:
+    /// `cargo test --release --locked -p meetily --lib --target x86_64-pc-windows-msvc -- --ignored get_output_device_with_hardware`
     #[tokio::test]
-    async fn test_get_output_device() {
+    #[ignore = "requires a physical audio output device; cpal/WASAPI can abort (0xc0000005) on hosts without one"]
+    async fn get_output_device_with_hardware() {
         let result = get_active_audio_output().await;
         assert!(result.is_ok(), "Should be able to get output device");
 
         if let Ok(info) = result {
+            assert!(!info.device_name.is_empty(), "device name should not be empty");
+            assert!(
+                ["Speaker", "Headphones", "Unknown"].contains(&info.device_type.as_str()),
+                "unexpected device type: {}",
+                info.device_type
+            );
             println!("Output device: {}", info.device_name);
             println!("Is Bluetooth: {}", info.is_bluetooth);
             println!("Sample rate: {:?}", info.sample_rate);
