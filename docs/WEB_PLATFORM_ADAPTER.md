@@ -1,6 +1,6 @@
 # HandMeet Web — Platform Adapter (Fase 1 + Fase 2A)
 
-**Status:** fondasi adapter selesai dan 29 file call-site (`G1`–`G5`, 125 call) dimigrasikan pada Fase 2A. Fase 2B sedang berjalan: 21 file tambahan sudah dimigrasikan, sisa 19 file (scan aktual: 122 call; 90 invoke, 32 listen) masih memakai Tauri langsung. Dua file tambahan (`updateService`, `UpdateDialog`) hanya menyisakan type-only import Tauri yang dihapus saat compile. Semua perubahan ada di working tree (belum commit).
+**Status:** Fase 2A dan shell web Fase 2B selesai. Semua halaman terbuka di browser tanpa Tauri. Import nilai `@tauri-apps/*` di luar `platform/tauri.ts` hanya tersisa di 6 file jalur rekaman, yang menunggu gate `RECORDING_READINESS.md` §12. Ringkasan terbaru ada di §12; §10 dan §11 adalah catatan riwayat.
 **Tujuan:** menyediakan satu seam sehingga frontend Meetily dapat berjalan di Tauri (desktop, perilaku tetap) atau browser (HandMeet Web) tanpa menduplikasi UI.
 
 ---
@@ -10,7 +10,7 @@
 1. **Desktop tidak diubah perilakunya.** `frontend/src-tauri/**` tidak disentuh; setiap command, argumen, nama event, payload, urutan lifecycle, dan cleanup dipertahankan.
 2. **Satu frontend.** Tidak ada fork aplikasi web terpisah.
 3. **Tanpa dependency baru.** Semua yang dipakai adalah API bawaan browser, React, dan `@tauri-apps/*` yang sudah ada.
-4. **Hanya `platform/tauri.ts` yang mengimpor `@tauri-apps/*` sebagai nilai** di antara file yang sudah dimigrasikan. Sisa 19 file masih memakai import nilai langsung; `updateService`/`UpdateDialog` menyisakan type-only import (dihapus saat compile) sebagai exception terdokumentasi.
+4. **Hanya `platform/tauri.ts` yang mengimpor `@tauri-apps/*` sebagai nilai** di antara file yang sudah dimigrasikan. Enam file jalur rekaman masih memakai import nilai langsung (§12); `updateService`/`UpdateDialog` menyisakan type-only import (dihapus saat compile) sebagai exception terdokumentasi.
 5. **Tidak ada mock/placeholder yang berpura-pura bekerja.** Method yang belum diwiring melempar `PlatformNotImplementedError`; adapter web belum mengklaim dukungan recording/persistence.
 
 ---
@@ -22,6 +22,7 @@ frontend/src/platform/
 ├── types.ts     # kontrak port: Recording, Meetings, Transcripts, Models, Settings, System, Audio
 ├── runtime.ts   # deteksi runtime yang aman untuk SSR
 ├── errors.ts    # PlatformNotImplementedError
+├── capabilities.ts  # kemampuan per runtime, dibaca UI lewat hooks/useCapabilities.ts
 ├── web.ts       # adapter browser (storage, OS/versi, openExternalUrl, picker import; sisanya error bertipe)
 ├── tauri.ts     # adapter Tauri + TauriBridge (invoke/listen/emit)
 └── index.ts     # getPlatform() async lazy, resetPlatformForTesting(), re-export
@@ -50,7 +51,7 @@ runtimeFromWindow({ __TAURI_INTERNALS__: {} })   // 'tauri'
 
 Aturan:
 - `detectRuntime()` tidak menyentuh `window` saat server render.
-- Jangan bercabang UI berdasarkan runtime pada render pertama; HTML hasil prerender dibuat sebagai web. Panggil `getPlatform()` dari `useEffect`, event handler, atau setelah mount.
+- Jangan bercabang UI berdasarkan runtime pada render pertama; HTML hasil prerender dibuat dengan adapter web. Untuk menampilkan atau menyembunyikan menu, pakai `useCapabilities()` yang aman saat hydration. Panggil `getPlatform()` dari `useEffect`, event handler, atau setelah mount.
 - `useRecordingStateSync.ts` yang lama memeriksa `window.__TAURI__`; itu bukan marker Tauri v2 dan akan diseragamkan di Fase 2B.
 
 ---
@@ -98,7 +99,7 @@ Tambahan method pada Fase 2B (hanya untuk konsumen yang benar-benar dimigrasikan
 | `AudioPort` | `listDevices`, `startLevelMonitoring`, `stopLevelMonitoring`, `onAudioLevels` |
 | `SettingsPort` | `getAudioBackendInfo`, `getCurrentAudioBackend`, `setAudioBackend` |
 
-Test hook: `setPlatformForTesting(platform \| null)` di `platform/index.ts` (menyemai cache lazy) dan helper `tests/helpers/fake-platform.ts` (fake `TauriBridge` di belakang adapter Tauri asli). Test Bun yang sudah diperbarui (`device-selection`) memakai hook ini alih-alih `mock.module('@tauri-apps/*')`; test-test tersebut belum dijalankan karena Bun tidak tersedia.
+Test hook: `setPlatformForTesting(platform \| null)` di `platform/index.ts` (menyemai cache lazy) dan helper `tests/helpers/fake-platform.ts` (fake `TauriBridge` di belakang adapter Tauri asli). Test Bun yang sudah diperbarui (`device-selection`) memakai hook ini alih-alih `mock.module('@tauri-apps/*')`.
 
 ---
 
@@ -179,14 +180,14 @@ Runner utama repo adalah `bun:test`:
 
 ```bash
 cd frontend
-bun test tests/platform
+bun test --isolate
 ```
 
-Karena Bun belum terpasang di environment ini, tersedia test Node yang dapat dijalankan sekarang:
+Test kontrak juga dapat dijalankan dengan Node, tanpa Bun:
 
 ```bash
 cd frontend
-node tests/platform/platform-contract.test.mjs   # 24/24 lulus
+node tests/platform/platform-contract.test.mjs
 node tests/lib/onboarding-summary-model.test.mjs # test Node lama tetap lulus
 pnpm build                                        # compile + type-check + static export lulus
 ```
@@ -194,13 +195,13 @@ pnpm build                                        # compile + type-check + stati
 Cakupan `platform-contract.test.mjs`:
 - H-1: handler menerima objek `Event<T>` utuh (referensi sama, `event`/`id`/`payload` utuh), unlisten identik, error `invoke`/`listen`/`emit` diteruskan tanpa dibungkus.
 - Boundary lazy: SSR dan browser tidak pernah memuat `./tauri` atau `@tauri-apps/*`; runtime Tauri memuat `./tauri` sekali; promise dipakai bersama; `resetPlatformForTesting()` membersihkan cache; load gagal membersihkan cache dan retry berhasil.
-- Web adapter: seluruh 128 method stub yang belum diimplementasikan menolak dengan `PlatformNotImplementedError` (port + method benar); `openExternalUrl` menolak saat SSR dan memanggil `window.open(url, '_blank', 'noopener,noreferrer')` di browser; `getOsPlatform`/`getAppVersion` mengembalikan nilai web yang nyata.
-- Import audio: 4 invoke + 3 listener Tauri dipetakan persis; di web, picker file + validasi File API berjalan (path berupa token opaque `web-file:<n>`), sedangkan `startImport`/`cancelImport`/event menolak dengan error bertipe sampai backend web tersedia.
+- Web adapter: semua langganan event menghasilkan unlisten no-op; seluruh method lain yang belum diimplementasikan menolak dengan `PlatformNotImplementedError` (port + method benar); `openExternalUrl` menolak saat SSR dan memanggil `window.open(url, '_blank', 'noopener,noreferrer')` di browser; `getOsPlatform`/`getAppVersion` mengembalikan nilai web yang nyata.
+- Import audio: 4 invoke + 3 listener Tauri dipetakan persis; di web, picker file + validasi File API berjalan (path berupa token opaque `web-file:<n>`), sedangkan `startImport`/`cancelImport` menolak dengan error bertipe sampai backend web tersedia.
 - Storage: pass-through `plugin-store` di Tauri (nama file, opsi load, get/set/has/save) dan localStorage di web (defaults, `has`, `autoSave`, `save`, cache per nama store, JSON rusak, localStorage tidak tersedia → fallback memori dengan `persistent: false`, error tulis diteruskan).
 - `convertFileSrc` sinkron: memakai `__TAURI_INTERNALS__.convertFileSrc` bila ada, identity di web/SSR.
 - Tauri adapter: seluruh method invoke (command, argumen termasuk `null`/`undefined`), seluruh 15 listener (nama event, unwrap `payload` referensi sama, callback tanpa argumen untuk `onSpeechDetected`, unlisten menonaktifkan langganan), emit `model-config-updated`, error propagation, dan stub `recording` yang tidak memanggil Tauri.
 
-`tests/platform/runtime.test.ts` dan `tests/platform/tauri.test.ts` sudah diperbarui/ditambahkan untuk Bun, tetapi **belum dijalankan** karena Bun tidak tersedia. `pnpm lint` juga belum dapat dijalankan karena ESLint tidak terpasang. `pnpm build` melakukan type-check termasuk file test (lulus).
+Test Bun, type-check, build web, dan build aplikasi Tauri juga dijalankan di Windows Desktop CI. `pnpm lint` belum dapat dijalankan karena ESLint tidak terpasang.
 
 ---
 
@@ -219,7 +220,9 @@ Cakupan `platform-contract.test.mjs`:
 
 ---
 
-## 11. Progres dan Langkah Berikutnya (Fase 2B)
+## 11. Riwayat Batch Awal Fase 2B
+
+> Angka sisa file di bagian ini sudah usang. Keadaan terbaru ada di §12.
 
 Sudah dimigrasikan pada Fase 2B (10 file; `pnpm build` dan 14/14 test kontrak Node lulus setelah tiap batch):
 
@@ -271,3 +274,8 @@ Catatan penting sebelum batch berikutnya:
 - Di web, semua langganan event `onX` berhasil tanpa pernah menyala. Method lain yang belum ada tetap menolak dengan `PlatformNotImplementedError`.
 - `platform/capabilities.ts` dan `hooks/useCapabilities.ts` menentukan menu yang tampil. HTML prerender mengikuti desktop, jadi menu desktop dapat terlihat sesaat di browser sebelum hydration.
 - Analytics dan onboarding tidak berjalan di web.
+- Menu yang disembunyikan di web: rekam, impor audio, folder rekaman, retranskripsi, cek pembaruan, persetujuan analytics, serta tab Settings General, Recordings, Transcription, dan Beta. Pilihan model AI diganti pemberitahuan.
+- `updateService.ts` dan `UpdateDialog.tsx` memuat updater Tauri secara lazy dan hanya di desktop.
+- `PermissionsStep` di macOS kini mengirim `preferencePane` ke `open_system_settings`. Sebelumnya argumen wajib itu tidak dikirim.
+- Daftar rapat, pengaturan, model, dan ringkasan di web masih menolak dengan error bertipe yang tercatat di console, sampai backend web tersedia.
+- Smoke test aplikasi desktop belum dilakukan untuk perubahan ini.

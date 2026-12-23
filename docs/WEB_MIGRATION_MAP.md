@@ -240,7 +240,7 @@ Test lain (`recording-controls-stop`, `logo-doodle`, `meeting-details-refresh`, 
 
 ## 6. Deferred ke Fase 2B (40 file, 186 call)
 
-> **Progres:** Fase 2B sudah dimulai; 21 dari 40 file di bawah sudah dimigrasikan (lihat `WEB_PLATFORM_ADAPTER.md` §11). Sisa 19 file (scan aktual: 122 call) plus 2 file dengan type-only import Tauri.
+> **Progres:** shell web Fase 2B selesai. Dari 40 file di bawah, hanya 6 file jalur rekaman yang masih memakai Tauri langsung: `recordingService`, `RecordingStateContext`, `RecordingPostProcessingProvider`, `RecordingControls`, `useRecordingStart`, `useRecordingStop`. Keenamnya menunggu gate `RECORDING_READINESS.md` §12 (lihat `WEB_PLATFORM_ADAPTER.md` §12).
 
 Daftar berikut adalah seluruh 40 file yang masih mengimpor `@tauri-apps/*` langsung di luar `src/platform/*` (hasil scan aktual):
 
@@ -260,4 +260,4 @@ Catatan: `components/ModelDownloadProgress.tsx` tidak mengimpor `@tauri-apps/*` 
 2. `node tests/lib/onboarding-summary-model.test.mjs` (test Node lama).
 3. `node tests/platform/platform-contract.test.mjs` (test Node baru: H-1, boundary, lazy import, cache, kontrak seluruh port).
 4. Pemeriksaan statis: `@tauri-apps` hanya di `src/platform/tauri.ts` untuk 29 file scope; tidak ada impor statis `./tauri` di `src/platform/index.ts`; diff tidak menyentuh path terlarang; hash lockfile dan `package.json` tidak berubah.
-5. `bun test` dan `pnpm lint` tidak dapat dijalankan di environment ini (Bun/ESLint tidak terpasang) — dilaporkan apa adanya.
+5. `bun test --isolate` dijalankan lokal dan di CI. `pnpm lint` belum dapat dijalankan karena ESLint tidak terpasang.
