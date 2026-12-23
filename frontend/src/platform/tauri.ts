@@ -149,6 +149,8 @@ export function createTauriPlatform(
       }),
     cleanupCheckpoints: (meetingFolder: string) =>
       bridge.invoke<void>('cleanup_checkpoints', { meetingFolder }),
+    onError: (callback: (message: string) => void) =>
+      subscribe<string>('recording-error', callback),
   };
 
   const meetings: MeetingsPort = {

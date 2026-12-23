@@ -116,6 +116,9 @@ export function createWebPlatform(): Platform {
     async cleanupCheckpoints(_meetingFolder: string): Promise<void> {
       notImplemented('recording', 'cleanupCheckpoints');
     },
+    async onError(_callback: (message: string) => void): Promise<UnlistenFn> {
+      notImplemented('recording', 'onError');
+    },
   };
 
   const meetings: MeetingsPort = {

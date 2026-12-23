@@ -472,6 +472,7 @@ const webUnimplementedCases = [
     'cleanupCheckpoints',
     (p) => p.recording.cleanupCheckpoints('/tmp/meeting'),
   ],
+  ['recording', 'recording', 'onError', (p) => p.recording.onError(() => {})],
   // meetings (8)
   ['meetings', 'meetings', 'list', (p) => p.meetings.list()],
   ['meetings', 'meetings', 'get', (p) => p.meetings.get('m-1')],
@@ -1735,6 +1736,13 @@ test('Tauri adapter: all listener ports subscribe to the right event and unwrap 
     const platform = await index.getPlatform();
 
     const listenerCases = [
+      [
+        'recording.onError',
+        (p, cb) => p.recording.onError(cb),
+        'recording-error',
+        'Microphone unavailable',
+        false,
+      ],
       [
         'transcripts.onTranscriptUpdate',
         (p, cb) => p.transcripts.onTranscriptUpdate(cb),

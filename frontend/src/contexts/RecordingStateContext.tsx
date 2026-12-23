@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { recordingService } from '@/services/recordingService';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import { listen } from '@tauri-apps/api/event';
 import { resolveDeviceLabel } from '@/lib/audioDevices';
@@ -350,6 +351,45 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
       unlistenFailed?.();
       unlistenMicUnavailable?.();
       unlistenExhausted?.();
+    };
+  }, []);
+
+  /**
+   * Surface native recording errors. Previously `recording-error` was emitted
+   * by Rust but never consumed, so start/stop failures could be invisible.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    const setup = async () => {
+      try {
+        const platform = await getPlatform();
+        if (cancelled) return;
+        const fn = await platform.recording.onError((message) => {
+          if (cancelled) return;
+          const safeMessage =
+            typeof message === 'string' && message.trim()
+              ? message.trim().slice(0, 500)
+              : 'Recording failed. Please try again.';
+          toast.error(safeMessage, { duration: 8000 });
+          // Never overwrite the status of an active recording session.
+          setState(prev => prev.isRecording
+            ? prev
+            : { ...prev, status: RecordingStatus.ERROR, statusMessage: safeMessage });
+        });
+        if (cancelled) { fn(); return; }
+        unlisten = fn;
+      } catch (error) {
+        console.error('[RecordingStateContext] Failed to set up recording-error listener:', error);
+      }
+    };
+
+    setup();
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
     };
   }, []);
 

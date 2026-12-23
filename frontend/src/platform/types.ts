@@ -132,6 +132,7 @@ export interface RecordingPort {
     sampleRate: number
   ): Promise<AudioRecoveryStatus>;
   cleanupCheckpoints(meetingFolder: string): Promise<void>;
+  onError(callback: (message: string) => void): Promise<UnlistenFn>;
 }
 
 // ---------------------------------------------------------------------------
