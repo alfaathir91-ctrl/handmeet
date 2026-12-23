@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { Transcript, MeetingMetadata, PaginatedTranscriptsResponse, TranscriptSegmentData } from "@/types";
+import { getPlatform } from "@/platform";
+import { Transcript, MeetingMetadata, TranscriptSegmentData } from "@/types";
 
 const DEFAULT_PAGE_SIZE = 100;
 
@@ -83,9 +83,8 @@ export function usePaginatedTranscripts({
         if (!meetingId || !isCurrentRequest(requestId)) return null;
 
         try {
-            const data = await invoke<MeetingMetadata>('api_get_meeting_metadata', {
-                meetingId,
-            });
+            const platform = await getPlatform();
+            const data = await platform.meetings.getMetadata(meetingId);
             if (!isCurrentRequest(requestId)) return null;
             setMetadata(data);
             return data;
@@ -106,14 +105,8 @@ export function usePaginatedTranscripts({
         if (!meetingId || !isCurrentRequest(requestId)) return [];
 
         try {
-            const response = await invoke<PaginatedTranscriptsResponse>(
-                'api_get_meeting_transcripts',
-                {
-                    meetingId,
-                    limit: DEFAULT_PAGE_SIZE,
-                    offset,
-                }
-            );
+            const platform = await getPlatform();
+            const response = await platform.meetings.getTranscriptsPage(meetingId, DEFAULT_PAGE_SIZE, offset);
 
             if (!isCurrentRequest(requestId)) return [];
             const newTranscripts = response.transcripts;

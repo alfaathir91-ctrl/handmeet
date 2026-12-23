@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
+import { detectRuntime } from '@/platform';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
@@ -77,6 +78,8 @@ export function useRecordingStop(
 
   // Set up recording-stopped listener for meeting navigation
   useEffect(() => {
+    if (detectRuntime() === 'web') return;
+
     let unlistenFn: (() => void) | undefined;
 
     const setupRecordingStoppedListener = async () => {

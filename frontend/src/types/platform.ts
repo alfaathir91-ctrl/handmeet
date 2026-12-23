@@ -416,3 +416,65 @@ export interface HomebrewDatabaseInfo {
   exists: boolean;
   size: number;
 }
+
+export type SummaryLanguageStorage = 'metadata' | 'local_fallback';
+
+export interface MeetingSummaryLanguagePreference {
+  language: string | null;
+  storage: SummaryLanguageStorage;
+}
+
+/** Older desktop builds answer with a bare language code or null. */
+export type RawSummaryLanguagePreference = MeetingSummaryLanguagePreference | string | null;
+
+export type SummaryLanguageDetectionReason =
+  | 'detected'
+  | 'tie'
+  | 'low_confidence'
+  | 'unsupported'
+  | 'empty';
+
+export interface SummaryLanguageDetectionResult {
+  language: string | null;
+  reason: SummaryLanguageDetectionReason;
+}
+
+export interface ProcessTranscriptRequest {
+  text: string;
+  /** Provider id; the native command calls this argument `model`. */
+  model: string;
+  modelName: string;
+  meetingId: string;
+  chunkSize: number;
+  overlap: number;
+  customPrompt: string;
+  templateId: string;
+  summaryLanguage: string | null;
+}
+
+export interface OnboardingStatus {
+  version: string;
+  completed: boolean;
+  current_step: number;
+  model_status: {
+    parakeet: string;
+    summary: string;
+    selected_summary_model?: string;
+  };
+  last_updated: string;
+}
+
+export interface SummaryGenerationCompletedEvent {
+  modelProvider: string;
+  modelName: string;
+  success: boolean;
+  durationSeconds?: number;
+  errorMessage?: string;
+}
+
+export interface ModelChangedEvent {
+  oldProvider: string;
+  oldModel: string;
+  newProvider: string;
+  newModel: string;
+}

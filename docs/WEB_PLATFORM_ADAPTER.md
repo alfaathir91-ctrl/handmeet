@@ -260,3 +260,14 @@ Catatan penting sebelum batch berikutnya:
 2. File yang memakai plugin Tauri (`plugin-store`, `plugin-updater`, `plugin-process`, `plugin-os`, `api/app`, `api/path`) butuh keputusan desain port tersendiri; jangan membuat abstraksi spekulatif.
 3. Jalankan `bun test` dan smoke test desktop Tauri setelah setiap batch di environment yang lengkap.
 4. Implementasikan adapter web nyata (recording browser, backend FastAPI, SQLite) pada fase backend terpisah.
+
+
+---
+
+## 12. Fase 2B: shell web (menggantikan angka sisa file di atas)
+
+- 17 file non-rekaman (analytics, onboarding, layout, ringkasan, transcript berhalaman) kini memakai port. Port baru: `OnboardingPort` dan `AnalyticsPort`.
+- Import nilai `@tauri-apps/*` di luar `platform/tauri.ts` hanya tersisa di 6 file jalur rekaman. File itu menunggu gate `RECORDING_READINESS.md` §12 dan hanya diberi guard untuk web.
+- Di web, semua langganan event `onX` berhasil tanpa pernah menyala. Method lain yang belum ada tetap menolak dengan `PlatformNotImplementedError`.
+- `platform/capabilities.ts` dan `hooks/useCapabilities.ts` menentukan menu yang tampil. HTML prerender mengikuti desktop, jadi menu desktop dapat terlihat sesaat di browser sebelum hydration.
+- Analytics dan onboarding tidak berjalan di web.

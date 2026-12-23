@@ -7,7 +7,10 @@
  */
 
 import type {
+  CancelSummaryResponse,
+  MeetingMetadata,
   PaginatedTranscriptsResponse,
+  ProcessTranscriptResponse,
   SummaryProcessResponse,
   Transcript,
   TranscriptUpdate,
@@ -36,13 +39,17 @@ import type {
   ModelDownloadCompletePayload,
   ModelDownloadErrorEvent,
   ModelDownloadProgressEvent,
+  ModelChangedEvent,
   NotificationSettings,
   OllamaModel,
+  OnboardingStatus,
   OpenAIModel,
   OpenRouterModel,
   ParakeetDownloadProgressEvent,
   ParakeetModelInfo,
   PrivacyPane,
+  ProcessTranscriptRequest,
+  RawSummaryLanguagePreference,
   RecordingPreferences,
   RetranscriptionError,
   RetranscriptionProgress,
@@ -54,6 +61,8 @@ import type {
   SaveTranscriptResponse,
   StartImportRequest,
   StartRetranscriptionRequest,
+  SummaryGenerationCompletedEvent,
+  SummaryLanguageDetectionResult,
   SystemFolder,
   TestConnectionResult,
   TranscriptSearchResult,
@@ -164,6 +173,20 @@ export interface MeetingsPort {
   saveMeetingTitle(meetingId: string, title: string): Promise<void>;
   searchTranscripts(query: string): Promise<TranscriptSearchResult[]>;
   getSummary(meetingId: string): Promise<SummaryProcessResponse>;
+  getMetadata(meetingId: string): Promise<MeetingMetadata>;
+  processTranscript(request: ProcessTranscriptRequest): Promise<ProcessTranscriptResponse>;
+  cancelSummary(meetingId: string, processId: string): Promise<CancelSummaryResponse>;
+  getSummaryLanguage(meetingId: string): Promise<RawSummaryLanguagePreference>;
+  saveSummaryLanguage(
+    meetingId: string,
+    summaryLanguage: string | null
+  ): Promise<RawSummaryLanguagePreference>;
+  getDetectedSummaryLanguage(meetingId: string): Promise<RawSummaryLanguagePreference>;
+  saveDetectedSummaryLanguage(
+    meetingId: string,
+    detectedSummaryLanguage: string | null
+  ): Promise<RawSummaryLanguagePreference>;
+  detectSummaryLanguage(transcriptTexts: string[]): Promise<SummaryLanguageDetectionResult>;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,9 +271,11 @@ export interface ParakeetModelsPort {
   hasAvailableModels(): Promise<boolean>;
   validateModelReady(): Promise<string>;
   openModelsFolder(): Promise<void>;
+  retryDownload(modelName: string): Promise<void>;
 }
 
 export interface BuiltInModelsPort {
+  getRecommendedModel(): Promise<string>;
   listModels(): Promise<BuiltInModelInfo[]>;
   getModelInfo(modelName: string): Promise<BuiltInModelInfo | null>;
   isModelReady(modelName: string, refresh?: boolean): Promise<boolean>;
@@ -337,6 +362,10 @@ export interface SystemPort {
   toggleConsole(): Promise<unknown>;
   showConsole(): Promise<unknown>;
   hideConsole(): Promise<unknown>;
+  /** Native window file drag & drop. The browser adapter never emits these. */
+  onFileDragEnter(callback: () => void): Promise<UnlistenFn>;
+  onFileDragLeave(callback: () => void): Promise<UnlistenFn>;
+  onFileDrop(callback: (paths: string[]) => void): Promise<UnlistenFn>;
 }
 
 export interface AudioPort {
@@ -346,6 +375,8 @@ export interface AudioPort {
   startLevelMonitoring(deviceNames: string[]): Promise<void>;
   stopLevelMonitoring(): Promise<void>;
   onAudioLevels(callback: (update: AudioLevelUpdate) => void): Promise<UnlistenFn>;
+  requestMicrophonePermission(): Promise<boolean>;
+  requestSystemAudioPermission(): Promise<boolean>;
 }
 
 // ---------------------------------------------------------------------------
@@ -358,6 +389,48 @@ export interface DatabasePort {
   selectLegacyDatabasePath(): Promise<string | null>;
   detectLegacyDatabase(selectedPath: string): Promise<string | null>;
   initializeFreshDatabase(): Promise<void>;
+  isFirstLaunch(): Promise<boolean>;
+  findDefaultLegacyDatabase(): Promise<string | null>;
+}
+
+// ---------------------------------------------------------------------------
+// Onboarding (desktop only)
+// ---------------------------------------------------------------------------
+
+export interface OnboardingPort {
+  getStatus(): Promise<OnboardingStatus | null>;
+  saveStatus(status: OnboardingStatus): Promise<void>;
+  complete(model: string): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Analytics (desktop only; the web version never sends analytics)
+// ---------------------------------------------------------------------------
+
+export interface AnalyticsPort {
+  init(): Promise<void>;
+  disable(): Promise<void>;
+  isEnabled(): Promise<boolean>;
+  trackEvent(eventName: string, properties?: Record<string, string>): Promise<void>;
+  identify(userId: string, properties?: Record<string, string>): Promise<void>;
+  startSession(userId: string): Promise<string>;
+  endSession(): Promise<void>;
+  isSessionActive(): Promise<boolean>;
+  trackDailyActiveUser(): Promise<void>;
+  trackUserFirstLaunch(): Promise<void>;
+  trackMeetingStarted(meetingId: string): Promise<void>;
+  trackRecordingStarted(meetingId: string): Promise<void>;
+  trackRecordingStopped(meetingId: string, durationSeconds?: number): Promise<void>;
+  trackMeetingDeleted(meetingId: string): Promise<void>;
+  trackSettingsChanged(settingType: string, newValue: string): Promise<void>;
+  trackFeatureUsed(featureName: string): Promise<void>;
+  trackSummaryGenerationCompleted(event: SummaryGenerationCompletedEvent): Promise<void>;
+  trackSummaryRegenerated(modelProvider: string, modelName: string): Promise<void>;
+  trackModelChanged(event: ModelChangedEvent): Promise<void>;
+  trackCustomPromptUsed(promptLength: number): Promise<void>;
+  trackConsentEnabled(): Promise<void>;
+  trackConsentDisabled(): Promise<void>;
+  trackTransparencyViewed(): Promise<void>;
 }
 
 export interface Platform {
@@ -372,4 +445,6 @@ export interface Platform {
   readonly database: DatabasePort;
   readonly storage: StoragePort;
   readonly audioImport: ImportPort;
+  readonly onboarding: OnboardingPort;
+  readonly analytics: AnalyticsPort;
 }

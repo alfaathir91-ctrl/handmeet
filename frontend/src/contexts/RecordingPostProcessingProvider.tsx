@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
-import { getPlatform } from '@/platform';
+import { detectRuntime, getPlatform } from '@/platform';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
 
 /**
@@ -30,6 +30,8 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
   } = useRecordingStop(setIsRecording, setIsRecordingDisabled);
 
   useEffect(() => {
+    if (detectRuntime() === 'web') return;
+
     let unlistenFn: (() => void) | undefined;
 
     const setupListener = async () => {

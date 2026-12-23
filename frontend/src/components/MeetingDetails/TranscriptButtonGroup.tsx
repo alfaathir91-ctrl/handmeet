@@ -7,6 +7,7 @@ import { Copy, FolderOpen, RefreshCw } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { RetranscribeDialog } from './RetranscribeDialog';
 import { useConfig } from '@/contexts/ConfigContext';
+import { useCapabilities } from '@/hooks/useCapabilities';
 
 
 interface TranscriptButtonGroupProps {
@@ -28,6 +29,8 @@ export function TranscriptButtonGroup({
   onRefetchTranscripts,
 }: TranscriptButtonGroupProps) {
   const { betaFeatures } = useConfig();
+  const { audioImport, nativeIntegration } = useCapabilities();
+  const canRetranscribe = audioImport && betaFeatures.importAndRetranscribe;
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
 
   const handleRetranscribeComplete = useCallback(async () => {
@@ -55,21 +58,23 @@ export function TranscriptButtonGroup({
           <span className="hidden @[22rem]:inline">Copy</span>
         </Button>
 
-        <Button
-          size="sm"
-          variant="outline"
-          className="px-2 @[22rem]:px-4"
-          onClick={() => {
-            Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
-            onOpenMeetingFolder();
-          }}
-          title="Open Recording Folder"
-        >
-          <FolderOpen className="@[22rem]:mr-2" size={18} />
-          <span className="hidden @[22rem]:inline">Recording</span>
-        </Button>
+        {nativeIntegration && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="px-2 @[22rem]:px-4"
+            onClick={() => {
+              Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
+              onOpenMeetingFolder();
+            }}
+            title="Open Recording Folder"
+          >
+            <FolderOpen className="@[22rem]:mr-2" size={18} />
+            <span className="hidden @[22rem]:inline">Recording</span>
+          </Button>
+        )}
 
-        {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+        {canRetranscribe && meetingId && meetingFolderPath && (
           <Button
             size="sm"
             variant="outline"
@@ -86,7 +91,7 @@ export function TranscriptButtonGroup({
         )}
       </ButtonGroup>
 
-      {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+      {canRetranscribe && meetingId && meetingFolderPath && (
         <RetranscribeDialog
           open={showRetranscribeDialog}
           onOpenChange={setShowRetranscribeDialog}

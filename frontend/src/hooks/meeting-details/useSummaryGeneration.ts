@@ -1,14 +1,12 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import {
-  CancelSummaryResponse,
   MeetingSummary,
-  ProcessTranscriptResponse,
   SummaryProcessResponse,
   Transcript,
 } from '@/types';
 import { ModelConfig } from '@/components/ModelSettingsModal';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
-import { invoke as invokeTauri } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { toast } from 'sonner';
 import Analytics from '@/lib/analytics';
 
@@ -178,9 +176,7 @@ export function useSummaryGeneration({
     if (pollingResult.status === 'cancelled') {
       let existing: SummaryProcessResponse;
       try {
-        existing = await invokeTauri<SummaryProcessResponse>('api_get_summary', {
-          meetingId: meeting.id,
-        });
+        existing = await (await getPlatform()).meetings.getSummary(meeting.id);
       } catch (error) {
         console.error('Failed to reload summary after cancellation:', error);
         await failGeneration(generationId, isRegeneration,
@@ -205,9 +201,7 @@ export function useSummaryGeneration({
       if (isRegeneration) {
         let existing: SummaryProcessResponse;
         try {
-          existing = await invokeTauri<SummaryProcessResponse>('api_get_summary', {
-            meetingId: meeting.id,
-          });
+          existing = await (await getPlatform()).meetings.getSummary(meeting.id);
         } catch (error) {
           console.error('Failed to reload previous summary after generation failure:', error);
           await failGeneration(generationId, isRegeneration,
@@ -361,7 +355,8 @@ export function useSummaryGeneration({
         return;
       }
 
-      const result = await invokeTauri<ProcessTranscriptResponse>('api_process_transcript', {
+      const platform = await getPlatform();
+      const result = await platform.meetings.processTranscript({
         text: transcriptText,
         model: modelConfig.provider,
         modelName: modelConfig.model,
@@ -375,7 +370,7 @@ export function useSummaryGeneration({
       const processId = result.process_id;
       if (!mountedRef.current || visibleMeetingIdRef.current !== meeting.id) return;
       if (generationId !== generationIdRef.current) {
-        await invokeTauri('api_cancel_summary', { meetingId: meeting.id, processId }).catch(() => {});
+        await platform.meetings.cancelSummary(meeting.id, processId).catch(() => {});
         return;
       }
       activeProcessIdRef.current = processId;
@@ -404,11 +399,8 @@ export function useSummaryGeneration({
       console.log('📊 Fetching all transcripts for meeting:', meetingId);
 
       // First, get total count by fetching first page
-      const firstPage = await invokeTauri('api_get_meeting_transcripts', {
-        meetingId,
-        limit: 1,
-        offset: 0,
-      }) as { transcripts: Transcript[]; total_count: number; has_more: boolean };
+      const platform = await getPlatform();
+      const firstPage = await platform.meetings.getTranscriptsPage(meetingId, 1, 0);
 
       const totalCount = firstPage.total_count;
       console.log(`📊 Total transcripts in database: ${totalCount}`);
@@ -418,11 +410,7 @@ export function useSummaryGeneration({
       }
 
       // Fetch all transcripts in one call
-      const allData = await invokeTauri('api_get_meeting_transcripts', {
-        meetingId,
-        limit: totalCount,
-        offset: 0,
-      }) as { transcripts: Transcript[]; total_count: number; has_more: boolean };
+      const allData = await platform.meetings.getTranscriptsPage(meetingId, totalCount, 0);
 
       console.log(`✅ Fetched ${allData.transcripts.length} transcripts from database`);
       return allData.transcripts;
@@ -469,9 +457,8 @@ export function useSummaryGeneration({
 
     try {
       if (modelConfig.provider === 'ollama') {
-        const models = await invokeTauri<unknown[]>('get_ollama_models', {
-          endpoint: modelConfig.ollamaEndpoint || null,
-        });
+        const platform = await getPlatform();
+        const models = await platform.models.ollama.listModels(modelConfig.ollamaEndpoint || null);
         if (models.length === 0) {
           showPreflightError('No Ollama models found. Please download gemma3:1b from Model Settings.');
           return;
@@ -483,10 +470,8 @@ export function useSummaryGeneration({
           onOpenModelSettings?.();
           return;
         }
-        const isReady = await invokeTauri<boolean>('builtin_ai_is_model_ready', {
-          modelName: modelConfig.model,
-          refresh: true,
-        });
+        const platform = await getPlatform();
+        const isReady = await platform.models.builtinAi.isModelReady(modelConfig.model, true);
         if (!isReady) {
           showPreflightError('Built-in AI model is not ready. Please check model settings.');
           onOpenModelSettings?.();
@@ -548,10 +533,8 @@ export function useSummaryGeneration({
     }
 
     try {
-      const result = await invokeTauri<CancelSummaryResponse>('api_cancel_summary', {
-        meetingId: meeting.id,
-        processId,
-      });
+      const platform = await getPlatform();
+      const result = await platform.meetings.cancelSummary(meeting.id, processId);
       if (!mountedRef.current || visibleMeetingIdRef.current !== meeting.id || generationId !== generationIdRef.current) {
         return;
       }

@@ -3,8 +3,7 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Info, Loader2, Copy, Check } from 'lucide-react';
 import { AnalyticsContext } from './AnalyticsProvider';
-import { load } from '@tauri-apps/plugin-store';
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { Analytics } from '@/lib/analytics';
 import AnalyticsDataModal from './AnalyticsDataModal';
 
@@ -58,7 +57,7 @@ export default function AnalyticsConsentSwitch() {
       setShowModal(true);
       // Track that user viewed the transparency modal
       try {
-        await invoke('track_analytics_transparency_viewed');
+        await (await getPlatform()).analytics.trackTransparencyViewed();
       } catch (error) {
         console.error('Failed to track transparency view:', error);
       }
@@ -75,7 +74,8 @@ export default function AnalyticsConsentSwitch() {
     setIsProcessing(true);
 
     try {
-      const store = await load('analytics.json', {
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json', {
         autoSave: false,
         defaults: {
           analyticsOptedIn: false
@@ -108,7 +108,7 @@ export default function AnalyticsConsentSwitch() {
 
         // Track that user enabled analytics
         try {
-          await invoke('track_analytics_enabled');
+          await (await getPlatform()).analytics.trackConsentEnabled();
         } catch (error) {
           console.error('Failed to track analytics enabled:', error);
         }
@@ -117,7 +117,7 @@ export default function AnalyticsConsentSwitch() {
       } else {
         // Track that user disabled analytics BEFORE disabling
         try {
-          await invoke('track_analytics_disabled');
+          await (await getPlatform()).analytics.trackConsentDisabled();
         } catch (error) {
           console.error('Failed to track analytics disabled:', error);
         }
@@ -147,7 +147,8 @@ export default function AnalyticsConsentSwitch() {
 
   const handlePrivacyPolicyClick = async () => {
     try {
-      await invoke('open_external_url', { url: 'https://github.com/Zackriya-Solutions/meeting-minutes/blob/main/PRIVACY_POLICY.md' });
+      const platform = await getPlatform();
+      await platform.system.openExternalUrl('https://github.com/Zackriya-Solutions/meeting-minutes/blob/main/PRIVACY_POLICY.md');
     } catch (error) {
       console.error('Failed to open privacy policy link:', error);
     }

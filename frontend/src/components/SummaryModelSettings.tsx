@@ -7,6 +7,8 @@ import { ModelConfig, ModelSettingsModal } from '@/components/ModelSettingsModal
 import { SummaryLanguageSettings } from '@/components/SummaryLanguageSettings';
 import { Switch } from './ui/switch';
 import { useConfig } from '@/contexts/ConfigContext';
+import { useCapabilities } from '@/hooks/useCapabilities';
+import { DesktopOnlyNotice } from '@/components/DesktopOnlyNotice';
 
 interface SummaryModelSettingsProps {
   refetchTrigger?: number; // Change this to trigger refetch
@@ -22,6 +24,7 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
   });
 
   const { isAutoSummary, toggleIsAutoSummary } = useConfig();
+  const { modelManagement: canManageModels } = useCapabilities();
 
   // Reusable fetch function
   const fetchModelConfig = useCallback(async () => {
@@ -67,8 +70,8 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
 
   // Fetch on mount
   useEffect(() => {
-    fetchModelConfig();
-  }, [fetchModelConfig]);
+    if (canManageModels) fetchModelConfig();
+  }, [fetchModelConfig, canManageModels]);
 
   // Refetch when trigger changes (optional external control)
   useEffect(() => {
@@ -147,16 +150,24 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
 
       <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
         <h3 className="text-lg font-semibold mb-4">Summary Model Configuration</h3>
-        <p className="text-sm text-gray-600 mb-6">
-          Configure the AI model used for generating meeting summaries.
-        </p>
+        {canManageModels ? (
+          <>
+            <p className="text-sm text-gray-600 mb-6">
+              Configure the AI model used for generating meeting summaries.
+            </p>
 
-        <ModelSettingsModal
-          modelConfig={modelConfig}
-          setModelConfig={setModelConfig}
-          onSave={handleSaveModelConfig}
-          skipInitialFetch={true}
-        />
+            <ModelSettingsModal
+              modelConfig={modelConfig}
+              setModelConfig={setModelConfig}
+              onSave={handleSaveModelConfig}
+              skipInitialFetch={true}
+            />
+          </>
+        ) : (
+          <DesktopOnlyNotice title="AI models are not available in the browser yet">
+            Choose transcription and summary models in the desktop app.
+          </DesktopOnlyNotice>
+        )}
       </div>
     </div>
   );

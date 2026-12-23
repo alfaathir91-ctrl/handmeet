@@ -7,6 +7,7 @@ import { updateService, UpdateInfo } from '@/services/updateService';
 import { Button } from './ui/button';
 import { Loader2, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useCapabilities } from '@/hooks/useCapabilities';
 
 
 export function About() {
@@ -14,6 +15,7 @@ export function About() {
     const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
     const [isChecking, setIsChecking] = useState(false);
     const [showUpdateDialog, setShowUpdateDialog] = useState(false);
+    const { nativeIntegration } = useCapabilities();
 
     useEffect(() => {
         // Get current version on mount
@@ -68,32 +70,34 @@ export function About() {
                 <p className="text-medium text-gray-600 mt-1">
                     Real-time notes and summaries that never leave your machine.
                 </p>
-                <div className="mt-3">
-                    <Button
-                        onClick={handleCheckForUpdates}
-                        disabled={isChecking}
-                        variant="outline"
-                        size="sm"
-                        className="text-xs"
-                    >
-                        {isChecking ? (
-                            <>
-                                <Loader2 className="h-3 w-3 mr-2 animate-spin" />
-                                Checking...
-                            </>
-                        ) : (
-                            <>
-                                <CheckCircle2 className="h-3 w-3 mr-2" />
-                                Check for Updates
-                            </>
+                {nativeIntegration && (
+                    <div className="mt-3">
+                        <Button
+                            onClick={handleCheckForUpdates}
+                            disabled={isChecking}
+                            variant="outline"
+                            size="sm"
+                            className="text-xs"
+                        >
+                            {isChecking ? (
+                                <>
+                                    <Loader2 className="h-3 w-3 mr-2 animate-spin" />
+                                    Checking...
+                                </>
+                            ) : (
+                                <>
+                                    <CheckCircle2 className="h-3 w-3 mr-2" />
+                                    Check for Updates
+                                </>
+                            )}
+                        </Button>
+                        {updateInfo?.available && (
+                            <div className="mt-2 text-xs text-blue-600">
+                                Update available: v{updateInfo.version}
+                            </div>
                         )}
-                    </Button>
-                    {updateInfo?.available && (
-                        <div className="mt-2 text-xs text-blue-600">
-                            Update available: v{updateInfo.version}
-                        </div>
-                    )}
-                </div>
+                    </div>
+                )}
             </div>
 
             {/* Features Grid - Compact */}
@@ -146,7 +150,7 @@ export function About() {
                     Built by Zackriya Solutions
                 </p>
             </div>
-            <AnalyticsConsentSwitch />
+            {nativeIntegration && <AnalyticsConsentSwitch />}
 
             {/* Update Dialog */}
             <UpdateDialog

@@ -3,6 +3,7 @@ import { AUDIO_EXTENSIONS, isAudioExtension } from '@/constants/audioFormats';
 
 import { PlatformNotImplementedError } from './errors';
 import type {
+  AnalyticsPort,
   AudioDevice,
   AudioFileInfo,
   AudioLevelUpdate,
@@ -33,6 +34,7 @@ import type {
   ModelsPort,
   NotificationSettings,
   OllamaModel,
+  OnboardingPort,
   OsPlatform,
   OllamaModelsPort,
   OpenAIModel,
@@ -80,13 +82,19 @@ function notImplemented(port: string, method: string): never {
 }
 
 /**
+ * No browser event source exists yet, so a subscription has nothing to release.
+ * The local server (Phase 3 onward) replaces these with real events.
+ */
+const noopUnlisten: UnlistenFn = () => {};
+
+/**
  * Browser adapter.
  *
  * Recording, HandMeet API persistence and native integrations are wired in
  * later phases. Implemented today: `system.openExternalUrl`,
  * `system.getOsPlatform`, `system.getAppVersion`, preference storage and the
- * import file picker/validation. Everything else rejects with a typed
- * `PlatformNotImplementedError`.
+ * import file picker/validation. Event subscriptions resolve without ever
+ * firing. Everything else rejects with a typed `PlatformNotImplementedError`.
  */
 export function createWebPlatform(): Platform {
   const recording: RecordingPort = {
@@ -118,7 +126,7 @@ export function createWebPlatform(): Platform {
       notImplemented('recording', 'cleanupCheckpoints');
     },
     async onError(_callback: (message: string) => void): Promise<UnlistenFn> {
-      notImplemented('recording', 'onError');
+      return noopUnlisten;
     },
   };
 
@@ -163,6 +171,30 @@ export function createWebPlatform(): Platform {
     async getSummary(_meetingId: string): Promise<SummaryProcessResponse> {
       notImplemented('meetings', 'getSummary');
     },
+    async getMetadata(): Promise<never> {
+      return notImplemented('meetings', 'getMetadata');
+    },
+    async processTranscript(): Promise<never> {
+      return notImplemented('meetings', 'processTranscript');
+    },
+    async cancelSummary(): Promise<never> {
+      return notImplemented('meetings', 'cancelSummary');
+    },
+    async getSummaryLanguage(): Promise<never> {
+      return notImplemented('meetings', 'getSummaryLanguage');
+    },
+    async saveSummaryLanguage(): Promise<never> {
+      return notImplemented('meetings', 'saveSummaryLanguage');
+    },
+    async getDetectedSummaryLanguage(): Promise<never> {
+      return notImplemented('meetings', 'getDetectedSummaryLanguage');
+    },
+    async saveDetectedSummaryLanguage(): Promise<never> {
+      return notImplemented('meetings', 'saveDetectedSummaryLanguage');
+    },
+    async detectSummaryLanguage(): Promise<never> {
+      return notImplemented('meetings', 'detectSummaryLanguage');
+    },
   };
 
   const transcripts: TranscriptsPort = {
@@ -175,20 +207,20 @@ export function createWebPlatform(): Platform {
     async onTranscriptUpdate(
       _callback: (update: TranscriptUpdate) => void
     ): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onTranscriptUpdate');
+      return noopUnlisten;
     },
     async onTranscriptionError(
       _callback: (error: TranscriptionErrorPayload) => void
     ): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onTranscriptionError');
+      return noopUnlisten;
     },
     async onSpeechDetected(_callback: () => void): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onSpeechDetected');
+      return noopUnlisten;
     },
     async onTranscriptChunkLoss(
       _callback: (loss: TranscriptChunkLoss) => void
     ): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onTranscriptChunkLoss');
+      return noopUnlisten;
     },
     async startRetranscription(
       _request: StartRetranscriptionRequest
@@ -201,17 +233,17 @@ export function createWebPlatform(): Platform {
     async onRetranscriptionProgress(
       _callback: (progress: RetranscriptionProgress) => void
     ): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onRetranscriptionProgress');
+      return noopUnlisten;
     },
     async onRetranscriptionComplete(
       _callback: (result: RetranscriptionResult) => void
     ): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onRetranscriptionComplete');
+      return noopUnlisten;
     },
     async onRetranscriptionError(
       _callback: (error: RetranscriptionError) => void
     ): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onRetranscriptionError');
+      return noopUnlisten;
     },
   };
 
@@ -297,9 +329,15 @@ export function createWebPlatform(): Platform {
     async openModelsFolder(): Promise<void> {
       notImplemented('models.parakeet', 'openModelsFolder');
     },
+    async retryDownload(): Promise<never> {
+      return notImplemented('models.parakeet', 'retryDownload');
+    },
   };
 
   const builtinAi: BuiltInModelsPort = {
+    async getRecommendedModel(): Promise<never> {
+      return notImplemented('models.builtinAi', 'getRecommendedModel');
+    },
     async listModels(): Promise<BuiltInModelInfo[]> {
       notImplemented('models.builtinAi', 'listModels');
     },
@@ -339,17 +377,17 @@ export function createWebPlatform(): Platform {
     async onDownloadProgress(
       _callback: (event: ModelDownloadProgressEvent) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models.ollama', 'onDownloadProgress');
+      return noopUnlisten;
     },
     async onDownloadComplete(
       _callback: (event: ModelDownloadCompletePayload) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models.ollama', 'onDownloadComplete');
+      return noopUnlisten;
     },
     async onDownloadError(
       _callback: (event: ModelDownloadErrorEvent) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models.ollama', 'onDownloadError');
+      return noopUnlisten;
     },
   };
 
@@ -373,37 +411,37 @@ export function createWebPlatform(): Platform {
     async onWhisperDownloadProgress(
       _callback: (event: ModelDownloadProgressEvent) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models', 'onWhisperDownloadProgress');
+      return noopUnlisten;
     },
     async onWhisperDownloadComplete(
       _callback: (event: ModelDownloadCompletePayload) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models', 'onWhisperDownloadComplete');
+      return noopUnlisten;
     },
     async onWhisperDownloadError(
       _callback: (event: ModelDownloadErrorEvent) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models', 'onWhisperDownloadError');
+      return noopUnlisten;
     },
     async onParakeetDownloadProgress(
       _callback: (event: ParakeetDownloadProgressEvent) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models', 'onParakeetDownloadProgress');
+      return noopUnlisten;
     },
     async onParakeetDownloadComplete(
       _callback: (event: ModelDownloadCompletePayload) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models', 'onParakeetDownloadComplete');
+      return noopUnlisten;
     },
     async onParakeetDownloadError(
       _callback: (event: ModelDownloadErrorEvent) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models', 'onParakeetDownloadError');
+      return noopUnlisten;
     },
     async onBuiltInAiDownloadProgress(
       _callback: (event: BuiltInDownloadProgressEvent) => void
     ): Promise<UnlistenFn> {
-      notImplemented('models', 'onBuiltInAiDownloadProgress');
+      return noopUnlisten;
     },
   };
 
@@ -469,7 +507,7 @@ export function createWebPlatform(): Platform {
     async onModelConfigUpdated(
       _callback: (config: ModelConfig) => void
     ): Promise<UnlistenFn> {
-      notImplemented('settings', 'onModelConfigUpdated');
+      return noopUnlisten;
     },
     async emitModelConfigUpdated(_config: ModelConfig): Promise<void> {
       notImplemented('settings', 'emitModelConfigUpdated');
@@ -520,6 +558,15 @@ export function createWebPlatform(): Platform {
     async hideConsole(): Promise<unknown> {
       notImplemented('system', 'hideConsole');
     },
+    async onFileDragEnter(): Promise<UnlistenFn> {
+      return noopUnlisten;
+    },
+    async onFileDragLeave(): Promise<UnlistenFn> {
+      return noopUnlisten;
+    },
+    async onFileDrop(): Promise<UnlistenFn> {
+      return noopUnlisten;
+    },
   };
 
   const audio: AudioPort = {
@@ -541,7 +588,13 @@ export function createWebPlatform(): Platform {
     async onAudioLevels(
       _callback: (update: AudioLevelUpdate) => void
     ): Promise<UnlistenFn> {
-      notImplemented('audio', 'onAudioLevels');
+      return noopUnlisten;
+    },
+    async requestMicrophonePermission(): Promise<never> {
+      return notImplemented('audio', 'requestMicrophonePermission');
+    },
+    async requestSystemAudioPermission(): Promise<never> {
+      return notImplemented('audio', 'requestSystemAudioPermission');
     },
   };
 
@@ -560,6 +613,97 @@ export function createWebPlatform(): Platform {
     },
     async initializeFreshDatabase(): Promise<void> {
       notImplemented('database', 'initializeFreshDatabase');
+    },
+    async isFirstLaunch(): Promise<never> {
+      return notImplemented('database', 'isFirstLaunch');
+    },
+    async findDefaultLegacyDatabase(): Promise<never> {
+      return notImplemented('database', 'findDefaultLegacyDatabase');
+    },
+  };
+
+  const onboarding: OnboardingPort = {
+    async getStatus(): Promise<never> {
+      return notImplemented('onboarding', 'getStatus');
+    },
+    async saveStatus(): Promise<never> {
+      return notImplemented('onboarding', 'saveStatus');
+    },
+    async complete(): Promise<never> {
+      return notImplemented('onboarding', 'complete');
+    },
+  };
+
+  // Analytics stays off on web by design: `Analytics.init` never gets this far.
+  const analytics: AnalyticsPort = {
+    async init(): Promise<never> {
+      return notImplemented('analytics', 'init');
+    },
+    async disable(): Promise<never> {
+      return notImplemented('analytics', 'disable');
+    },
+    async isEnabled(): Promise<never> {
+      return notImplemented('analytics', 'isEnabled');
+    },
+    async trackEvent(): Promise<never> {
+      return notImplemented('analytics', 'trackEvent');
+    },
+    async identify(): Promise<never> {
+      return notImplemented('analytics', 'identify');
+    },
+    async startSession(): Promise<never> {
+      return notImplemented('analytics', 'startSession');
+    },
+    async endSession(): Promise<never> {
+      return notImplemented('analytics', 'endSession');
+    },
+    async isSessionActive(): Promise<never> {
+      return notImplemented('analytics', 'isSessionActive');
+    },
+    async trackDailyActiveUser(): Promise<never> {
+      return notImplemented('analytics', 'trackDailyActiveUser');
+    },
+    async trackUserFirstLaunch(): Promise<never> {
+      return notImplemented('analytics', 'trackUserFirstLaunch');
+    },
+    async trackMeetingStarted(): Promise<never> {
+      return notImplemented('analytics', 'trackMeetingStarted');
+    },
+    async trackRecordingStarted(): Promise<never> {
+      return notImplemented('analytics', 'trackRecordingStarted');
+    },
+    async trackRecordingStopped(): Promise<never> {
+      return notImplemented('analytics', 'trackRecordingStopped');
+    },
+    async trackMeetingDeleted(): Promise<never> {
+      return notImplemented('analytics', 'trackMeetingDeleted');
+    },
+    async trackSettingsChanged(): Promise<never> {
+      return notImplemented('analytics', 'trackSettingsChanged');
+    },
+    async trackFeatureUsed(): Promise<never> {
+      return notImplemented('analytics', 'trackFeatureUsed');
+    },
+    async trackSummaryGenerationCompleted(): Promise<never> {
+      return notImplemented('analytics', 'trackSummaryGenerationCompleted');
+    },
+    async trackSummaryRegenerated(): Promise<never> {
+      return notImplemented('analytics', 'trackSummaryRegenerated');
+    },
+    async trackModelChanged(): Promise<never> {
+      return notImplemented('analytics', 'trackModelChanged');
+    },
+    async trackCustomPromptUsed(): Promise<never> {
+      return notImplemented('analytics', 'trackCustomPromptUsed');
+    },
+    async trackConsentEnabled(): Promise<never> {
+      return notImplemented('analytics', 'trackConsentEnabled');
+    },
+    async trackConsentDisabled(): Promise<never> {
+      return notImplemented('analytics', 'trackConsentDisabled');
+    },
+    async trackTransparencyViewed(): Promise<never> {
+      return notImplemented('analytics', 'trackTransparencyViewed');
     },
   };
 
@@ -776,13 +920,13 @@ export function createWebPlatform(): Platform {
       notImplemented('import', 'cancelImport');
     },
     async onImportProgress(_callback: (progress: ImportProgress) => void): Promise<UnlistenFn> {
-      notImplemented('import', 'onImportProgress');
+      return noopUnlisten;
     },
     async onImportComplete(_callback: (result: ImportResult) => void): Promise<UnlistenFn> {
-      notImplemented('import', 'onImportComplete');
+      return noopUnlisten;
     },
     async onImportError(_callback: (error: ImportError) => void): Promise<UnlistenFn> {
-      notImplemented('import', 'onImportError');
+      return noopUnlisten;
     },
   };
 
@@ -798,5 +942,7 @@ export function createWebPlatform(): Platform {
     database,
     storage,
     audioImport,
+    onboarding,
+    analytics,
   };
 }

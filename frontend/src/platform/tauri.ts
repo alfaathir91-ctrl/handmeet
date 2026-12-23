@@ -1,10 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type Event as TauriEvent, type UnlistenFn } from '@tauri-apps/api/event';
 
-import type { SummaryProcessResponse } from '@/types';
+import type {
+  CancelSummaryResponse,
+  MeetingMetadata,
+  ProcessTranscriptResponse,
+  SummaryProcessResponse,
+} from '@/types';
 
 import { PlatformNotImplementedError } from './errors';
 import type {
+  AnalyticsPort,
   AudioDevice,
   AudioLevelUpdate,
   AudioPort,
@@ -34,6 +40,8 @@ import type {
   ModelsPort,
   NotificationSettings,
   OllamaModel,
+  OnboardingPort,
+  OnboardingStatus,
   OllamaModelsPort,
   OpenAIModel,
   OpenRouterModel,
@@ -56,6 +64,7 @@ import type {
   WhisperModelsPort,
   PaginatedTranscriptsResponse,
   PrivacyPane,
+  RawSummaryLanguagePreference,
   RecordingPreferences,
   RetranscriptionError,
   RetranscriptionProgress,
@@ -68,6 +77,7 @@ import type {
   StartImportRequest,
   StartRetranscriptionRequest,
   StoragePort,
+  SummaryLanguageDetectionResult,
   TestConnectionResult,
   Transcript,
   TranscriptSearchResult,
@@ -184,6 +194,37 @@ export function createTauriPlatform(
       bridge.invoke<TranscriptSearchResult[]>('api_search_transcripts', { query }),
     getSummary: (meetingId: string) =>
       bridge.invoke<SummaryProcessResponse>('api_get_summary', { meetingId }),
+    getMetadata: (meetingId: string) =>
+      bridge.invoke<MeetingMetadata>('api_get_meeting_metadata', { meetingId }),
+    processTranscript: (request) =>
+      bridge.invoke<ProcessTranscriptResponse>('api_process_transcript', { ...request }),
+    cancelSummary: (meetingId: string, processId: string) =>
+      bridge.invoke<CancelSummaryResponse>('api_cancel_summary', { meetingId, processId }),
+    getSummaryLanguage: (meetingId: string) =>
+      bridge.invoke<RawSummaryLanguagePreference>('api_get_meeting_summary_language', {
+        meetingId,
+      }),
+    saveSummaryLanguage: (meetingId: string, summaryLanguage: string | null) =>
+      bridge.invoke<RawSummaryLanguagePreference>('api_save_meeting_summary_language', {
+        meetingId,
+        summaryLanguage,
+      }),
+    getDetectedSummaryLanguage: (meetingId: string) =>
+      bridge.invoke<RawSummaryLanguagePreference>('api_get_meeting_detected_summary_language', {
+        meetingId,
+      }),
+    saveDetectedSummaryLanguage: (
+      meetingId: string,
+      detectedSummaryLanguage: string | null
+    ) =>
+      bridge.invoke<RawSummaryLanguagePreference>('api_save_meeting_detected_summary_language', {
+        meetingId,
+        detectedSummaryLanguage,
+      }),
+    detectSummaryLanguage: (transcriptTexts: string[]) =>
+      bridge.invoke<SummaryLanguageDetectionResult>('api_detect_transcript_summary_language', {
+        transcriptTexts,
+      }),
   };
 
   const transcripts: TranscriptsPort = {
@@ -263,9 +304,12 @@ export function createTauriPlatform(
     hasAvailableModels: () => bridge.invoke<boolean>('parakeet_has_available_models'),
     validateModelReady: () => bridge.invoke<string>('parakeet_validate_model_ready'),
     openModelsFolder: () => bridge.invoke<void>('open_parakeet_models_folder'),
+    retryDownload: (modelName: string) =>
+      bridge.invoke<void>('parakeet_retry_download', { modelName }),
   };
 
   const builtinAi: BuiltInModelsPort = {
+    getRecommendedModel: () => bridge.invoke<string>('builtin_ai_get_recommended_model'),
     listModels: () => bridge.invoke<BuiltInModelInfo[]>('builtin_ai_list_models'),
     getModelInfo: (modelName: string) =>
       bridge.invoke<BuiltInModelInfo | null>('builtin_ai_get_model_info', { modelName }),
@@ -422,6 +466,12 @@ export function createTauriPlatform(
     toggleConsole: () => bridge.invoke<unknown>('toggle_console'),
     showConsole: () => bridge.invoke<unknown>('show_console'),
     hideConsole: () => bridge.invoke<unknown>('hide_console'),
+    onFileDragEnter: (callback: () => void) =>
+      bridge.listen('tauri://drag-enter', () => callback()),
+    onFileDragLeave: (callback: () => void) =>
+      bridge.listen('tauri://drag-leave', () => callback()),
+    onFileDrop: (callback: (paths: string[]) => void) =>
+      subscribe<{ paths: string[] }>('tauri://drag-drop', ({ paths }) => callback(paths)),
   };
 
   const audio: AudioPort = {
@@ -436,6 +486,10 @@ export function createTauriPlatform(
       bridge.invoke<void>('stop_audio_level_monitoring'),
     onAudioLevels: (callback: (update: AudioLevelUpdate) => void) =>
       subscribe<AudioLevelUpdate>('audio-levels', callback),
+    requestMicrophonePermission: () =>
+      bridge.invoke<boolean>('trigger_microphone_permission'),
+    requestSystemAudioPermission: () =>
+      bridge.invoke<boolean>('trigger_system_audio_permission_command'),
   };
 
   const audioImport: ImportPort = {
@@ -470,6 +524,56 @@ export function createTauriPlatform(
     detectLegacyDatabase: (selectedPath: string) =>
       bridge.invoke<string | null>('detect_legacy_database', { selectedPath }),
     initializeFreshDatabase: () => bridge.invoke<void>('initialize_fresh_database'),
+    isFirstLaunch: () => bridge.invoke<boolean>('check_first_launch'),
+    findDefaultLegacyDatabase: () =>
+      bridge.invoke<string | null>('check_default_legacy_database'),
+  };
+
+  const onboarding: OnboardingPort = {
+    getStatus: () => bridge.invoke<OnboardingStatus | null>('get_onboarding_status'),
+    saveStatus: (status: OnboardingStatus) =>
+      bridge.invoke<void>('save_onboarding_status_cmd', { status }),
+    complete: (model: string) => bridge.invoke<void>('complete_onboarding', { model }),
+  };
+
+  const analytics: AnalyticsPort = {
+    init: () => bridge.invoke<void>('init_analytics'),
+    disable: () => bridge.invoke<void>('disable_analytics'),
+    isEnabled: () => bridge.invoke<boolean>('is_analytics_enabled'),
+    trackEvent: (eventName, properties) =>
+      bridge.invoke<void>('track_event', { eventName, properties }),
+    identify: (userId, properties) =>
+      bridge.invoke<void>('identify_user', { userId, properties }),
+    startSession: (userId) =>
+      bridge.invoke<string>('start_analytics_session', { userId }),
+    endSession: () => bridge.invoke<void>('end_analytics_session'),
+    isSessionActive: () => bridge.invoke<boolean>('is_analytics_session_active'),
+    trackDailyActiveUser: () => bridge.invoke<void>('track_daily_active_user'),
+    trackUserFirstLaunch: () => bridge.invoke<void>('track_user_first_launch'),
+    trackMeetingStarted: (meetingId) =>
+      bridge.invoke<void>('track_meeting_started', { meetingId }),
+    trackRecordingStarted: (meetingId) =>
+      bridge.invoke<void>('track_recording_started', { meetingId }),
+    trackRecordingStopped: (meetingId, durationSeconds) =>
+      bridge.invoke<void>('track_recording_stopped', { meetingId, durationSeconds }),
+    trackMeetingDeleted: (meetingId) =>
+      bridge.invoke<void>('track_meeting_deleted', { meetingId }),
+    trackSettingsChanged: (settingType, newValue) =>
+      bridge.invoke<void>('track_settings_changed', { settingType, newValue }),
+    trackFeatureUsed: (featureName) =>
+      bridge.invoke<void>('track_feature_used', { featureName }),
+    trackSummaryGenerationCompleted: (event) =>
+      bridge.invoke<void>('track_summary_generation_completed', { ...event }),
+    trackSummaryRegenerated: (modelProvider, modelName) =>
+      bridge.invoke<void>('track_summary_regenerated', { modelProvider, modelName }),
+    trackModelChanged: (event) =>
+      bridge.invoke<void>('track_model_changed', { ...event }),
+    trackCustomPromptUsed: (promptLength) =>
+      bridge.invoke<void>('track_custom_prompt_used', { promptLength }),
+    trackConsentEnabled: () => bridge.invoke<void>('track_analytics_enabled'),
+    trackConsentDisabled: () => bridge.invoke<void>('track_analytics_disabled'),
+    trackTransparencyViewed: () =>
+      bridge.invoke<void>('track_analytics_transparency_viewed'),
   };
 
   const storage: StoragePort = {
@@ -503,5 +607,7 @@ export function createTauriPlatform(
     database,
     storage,
     audioImport,
+    onboarding,
+    analytics,
   };
 }

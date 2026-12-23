@@ -1,25 +1,12 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { getPlatform } from '@/platform';
 import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding';
 import { resolveOnboardingSummaryModelStatus } from '@/lib/onboarding-summary-model';
-import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
+import type { OnboardingStatus } from '@/types/platform';
 
 const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
-
-interface OnboardingStatus {
-  version: string;
-  completed: boolean;
-  current_step: number;
-  model_status: {
-    parakeet: string;
-    summary: string;
-    selected_summary_model?: string;
-  };
-  last_updated: string;
-}
 
 interface SummaryModelProgressInfo {
   percent: number;
@@ -110,15 +97,12 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   const initializeSummaryModelSelection = async (preferredModel = selectedSummaryModel) => {
     try {
-      const recommendedModel = await invoke<string>('builtin_ai_get_recommended_model');
+      const recommendedModel = await (await getPlatform()).models.builtinAi.getRecommendedModel();
       setRecommendedSummaryModel(recommendedModel);
       const modelToCheck = preferredModel || recommendedModel;
       setSelectedSummaryModel(modelToCheck);
 
-      const selectedModelReady = await invoke<boolean>('builtin_ai_is_model_ready', {
-        modelName: modelToCheck,
-        refresh: true,
-      });
+      const selectedModelReady = await (await getPlatform()).models.builtinAi.isModelReady(modelToCheck, true);
       const resolved = resolveOnboardingSummaryModelStatus({
         selectedModel: preferredModel,
         recommendedModel,
@@ -138,7 +122,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   const requestSummaryModelDownload = (modelName: string) => {
     console.log('[OnboardingContext] Starting Summary Model download');
-    invoke('builtin_ai_download_model', { modelName })
+    getPlatform()
+      .then((platform) => platform.models.builtinAi.downloadModel(modelName))
       .catch(err => {
         if (String(err).includes('Download already in progress')) {
           return;
@@ -149,16 +134,26 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   // Load status on mount and initialize database
   useEffect(() => {
-    loadOnboardingStatus();
-    checkDatabaseStatus();
-    initializeDatabaseInBackground();
+    const start = async () => {
+      // Onboarding sets up the native app; the web version has nothing to set up.
+      const platform = await getPlatform();
+      if (!platform.system.isDesktop) return;
+
+      loadOnboardingStatus();
+      checkDatabaseStatus();
+      initializeDatabaseInBackground();
+    };
+
+    start().catch((error) => {
+      console.error('[OnboardingContext] Failed to start onboarding:', error);
+    });
   }, []);
 
   // Initialize database silently in background (moved from SetupOverviewStep)
   const initializeDatabaseInBackground = async () => {
     try {
       console.log('[OnboardingContext] Starting background database initialization');
-      const isFirstLaunch = await invoke<boolean>('check_first_launch');
+      const isFirstLaunch = await (await getPlatform()).database.isFirstLaunch();
 
       if (!isFirstLaunch) {
         console.log('[OnboardingContext] Database exists, skipping initialization');
@@ -179,14 +174,11 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     if (typeof navigator !== 'undefined' && navigator.platform?.toLowerCase().includes('mac')) {
       const homebrewDbPath = '/usr/local/var/meetily/meeting_minutes.db';
       try {
-        const homebrewCheck = await invoke<{ exists: boolean; size: number } | null>(
-          'check_homebrew_database',
-          { path: homebrewDbPath }
-        );
+        const homebrewCheck = await (await getPlatform()).database.checkHomebrewDatabase(homebrewDbPath);
 
         if (homebrewCheck?.exists) {
           console.log('[OnboardingContext] Found Homebrew database, importing');
-          await invoke('import_and_initialize_database', { legacyDbPath: homebrewDbPath });
+          await (await getPlatform()).database.importAndInitializeDatabase(homebrewDbPath);
           setDatabaseExists(true);
           return;
         }
@@ -197,10 +189,10 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
     // Check default legacy database location
     try {
-      const legacyPath = await invoke<string | null>('check_default_legacy_database');
+      const legacyPath = await (await getPlatform()).database.findDefaultLegacyDatabase();
       if (legacyPath) {
         console.log('[OnboardingContext] Found legacy database, importing');
-        await invoke('import_and_initialize_database', { legacyDbPath: legacyPath });
+        await (await getPlatform()).database.importAndInitializeDatabase(legacyPath);
         setDatabaseExists(true);
         return;
       }
@@ -210,7 +202,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
     // No legacy database found - initialize fresh
     console.log('[OnboardingContext] No legacy database found, initializing fresh');
-    await invoke('initialize_fresh_database');
+    await (await getPlatform()).database.initializeFreshDatabase();
     setDatabaseExists(true);
   };
 
@@ -235,10 +227,9 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   // Listen to Parakeet download progress
   useEffect(() => {
-    const unlisten = listen<ParakeetDownloadProgressEvent>(
-      'parakeet-model-download-progress',
-      (event) => {
-        const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
+    const unlisten = getPlatform().then((platform) =>
+      platform.models.onParakeetDownloadProgress((event) => {
+        const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event;
         if (modelName !== PARAKEET_MODEL) return;
 
         if (status === 'cancelled') {
@@ -264,28 +255,26 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         if (status === 'completed') {
           setParakeetDownloaded(true);
         }
-      }
+      })
     );
 
-    const unlistenComplete = listen<{ modelName: string }>(
-      'parakeet-model-download-complete',
-      (event) => {
-        const { modelName } = event.payload;
+    const unlistenComplete = getPlatform().then((platform) =>
+      platform.models.onParakeetDownloadComplete((event) => {
+        const { modelName } = event;
         if (modelName === PARAKEET_MODEL) {
           setParakeetDownloaded(true);
           setParakeetProgress(100);
         }
-      }
+      })
     );
 
-    const unlistenError = listen<{ modelName: string; error: string }>(
-      'parakeet-model-download-error',
-      (event) => {
-        const { modelName } = event.payload;
+    const unlistenError = getPlatform().then((platform) =>
+      platform.models.onParakeetDownloadError((event) => {
+        const { modelName } = event;
         if (modelName === PARAKEET_MODEL) {
-          console.error('Parakeet download error:', event.payload.error);
+          console.error('Parakeet download error:', event.error);
         }
-      }
+      })
     );
 
     return () => {
@@ -297,17 +286,9 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   // Listen to summary model (Built-in AI) download progress
   useEffect(() => {
-    const unlisten = listen<{
-      model: string;
-      progress: number;
-      downloaded_mb?: number;
-      total_mb?: number;
-      speed_mbps?: number;
-      status: string;
-    }>(
-      'builtin-ai-download-progress',
-      (event) => {
-        const { model, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
+    const unlisten = getPlatform().then((platform) =>
+      platform.models.onBuiltInAiDownloadProgress((event) => {
+        const { model, progress, downloaded_mb, total_mb, speed_mbps, status } = event;
         if (selectedSummaryModel && model === selectedSummaryModel) {
           setSummaryModelProgress(progress);
           setSummaryModelProgressInfo({
@@ -320,7 +301,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
             setSummaryModelDownloaded(true);
           }
         }
-      }
+      })
     );
 
     return () => {
@@ -330,7 +311,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   const checkDatabaseStatus = async () => {
     try {
-      const isFirstLaunch = await invoke<boolean>('check_first_launch');
+      const isFirstLaunch = await (await getPlatform()).database.isFirstLaunch();
       setDatabaseExists(!isFirstLaunch);
       console.log('[OnboardingContext] Database exists:', !isFirstLaunch);
     } catch (error) {
@@ -341,7 +322,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   const loadOnboardingStatus = async () => {
     try {
-      const status = await invoke<OnboardingStatus | null>('get_onboarding_status');
+      const status = await (await getPlatform()).onboarding.getStatus();
       if (status) {
         console.log('[OnboardingContext] Loaded saved status:', status);
 
@@ -388,8 +369,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
     // Verify Parakeet model exists on disk
     try {
-      await invoke('parakeet_init');
-      parakeetDownloaded = await invoke<boolean>('parakeet_has_available_models');
+      await (await getPlatform()).models.parakeet.init();
+      parakeetDownloaded = await (await getPlatform()).models.parakeet.hasAvailableModels();
       console.log('[OnboardingContext] Parakeet verified on disk:', parakeetDownloaded);
     } catch (error) {
       console.warn('[OnboardingContext] Failed to verify Parakeet:', error);
@@ -398,14 +379,11 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
     // Verify the selected/recommended Summary model exists on disk.
     try {
-      const recommendedModel = await invoke<string>('builtin_ai_get_recommended_model');
+      const recommendedModel = await (await getPlatform()).models.builtinAi.getRecommendedModel();
       setRecommendedSummaryModel(recommendedModel);
       const savedSelectedModel = savedStatus.model_status.selected_summary_model || '';
       const modelToCheck = savedSelectedModel || recommendedModel;
-      const selectedModelReady = await invoke<boolean>('builtin_ai_is_model_ready', {
-        modelName: modelToCheck,
-        refresh: true,
-      });
+      const selectedModelReady = await (await getPlatform()).models.builtinAi.isModelReady(modelToCheck, true);
       const resolved = resolveOnboardingSummaryModelStatus({
         selectedModel: savedSelectedModel,
         recommendedModel,
@@ -450,18 +428,19 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     }
 
     try {
-      await invoke('save_onboarding_status_cmd', {
-        status: {
-          version: '1.0',
-          completed: completed,
-          current_step: currentStep,
-          model_status: {
-            parakeet: parakeetDownloaded ? 'downloaded' : 'not_downloaded',
-            summary: summaryModelDownloaded ? 'downloaded' : 'not_downloaded',
-            selected_summary_model: selectedSummaryModel || undefined,
-          },
-          last_updated: new Date().toISOString(),
+      const platform = await getPlatform();
+      if (!platform.system.isDesktop) return;
+
+      await platform.onboarding.saveStatus({
+        version: '1.0',
+        completed: completed,
+        current_step: currentStep,
+        model_status: {
+          parakeet: parakeetDownloaded ? 'downloaded' : 'not_downloaded',
+          summary: summaryModelDownloaded ? 'downloaded' : 'not_downloaded',
+          selected_summary_model: selectedSummaryModel || undefined,
         },
+        last_updated: new Date().toISOString(),
       });
     } catch (error) {
       console.error('[OnboardingContext] Failed to save onboarding status:', error);
@@ -481,23 +460,18 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
       let modelToSave = selectedSummaryModel;
       if (!modelToSave) {
-        modelToSave = await invoke<string>('builtin_ai_get_recommended_model');
+        modelToSave = await (await getPlatform()).models.builtinAi.getRecommendedModel();
         setSelectedSummaryModel(modelToSave);
       }
 
-      const selectedModelReady = await invoke<boolean>('builtin_ai_is_model_ready', {
-        modelName: modelToSave,
-        refresh: true,
-      });
+      const selectedModelReady = await (await getPlatform()).models.builtinAi.isModelReady(modelToSave, true);
       setSummaryModelDownloaded(selectedModelReady);
       if (!selectedModelReady) {
         requestSummaryModelDownload(modelToSave);
       }
 
       // Onboarding always uses builtin-ai with selected model
-      await invoke('complete_onboarding', {
-        model: modelToSave,
-      });
+      await (await getPlatform()).onboarding.complete(modelToSave);
       setCompleted(true);
       console.log('[OnboardingContext] Onboarding completed with model:', modelToSave);
 
@@ -538,7 +512,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       // Start Parakeet download first (speech recognition - always required)
       if (shouldStartParakeet) {
         console.log('[OnboardingContext] Starting Parakeet download');
-        invoke('parakeet_download_model', { modelName: PARAKEET_MODEL })
+        getPlatform()
+          .then((platform) => platform.models.parakeet.downloadModel(PARAKEET_MODEL))
           .catch(err => console.error('[OnboardingContext] Parakeet download failed:', err));
       }
 
@@ -556,8 +531,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   // Check if any models are currently downloading (for re-entry)
   const checkActiveDownloads = async () => {
     try {
-      const models = await invoke<any[]>('parakeet_get_available_models');
-      const isDownloading = models.some(m => m.status && (typeof m.status === 'object' ? 'Downloading' in m.status : m.status === 'Downloading'));
+      const models = await (await getPlatform()).models.parakeet.getAvailableModels();
+      const isDownloading = models.some(m => typeof m.status === 'object' && m.status !== null && 'Downloading' in m.status);
       
       if (isDownloading) {
         console.log('[OnboardingContext] Detected active background downloads on mount');
@@ -574,7 +549,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const retryParakeetDownload = async () => {
     console.log('[OnboardingContext] Retrying Parakeet download');
     try {
-      await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
+      await (await getPlatform()).models.parakeet.retryDownload(PARAKEET_MODEL);
     } catch (error) {
       console.error('[OnboardingContext] Retry failed:', error);
       throw error;

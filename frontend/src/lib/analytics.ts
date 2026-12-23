@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 
 export interface AnalyticsProperties {
   [key: string]: string;
@@ -44,7 +44,11 @@ export class Analytics {
 
   private static async doInit(): Promise<void> {
     try {
-      await invoke('init_analytics');
+      const platform = await getPlatform();
+      // The web version never sends analytics; staying uninitialized turns every
+      // tracking method below into a no-op.
+      if (!platform.system.isDesktop) return;
+      await platform.analytics.init();
       this.initialized = true;
       console.log('Analytics initialized successfully');
     } catch (error) {
@@ -57,7 +61,7 @@ export class Analytics {
 
   static async disable(): Promise<void> {
     try {
-      await invoke('disable_analytics');
+      await (await getPlatform()).analytics.disable();
       this.initialized = false;
       this.currentUserId = null;
       this.initializationPromise = null;
@@ -70,7 +74,7 @@ export class Analytics {
 
   static async isEnabled(): Promise<boolean> {
     try {
-      return await invoke('is_analytics_enabled');
+      return await (await getPlatform()).analytics.isEnabled();
     } catch (error) {
       console.error('Failed to check analytics status:', error);
       return false;
@@ -84,7 +88,7 @@ export class Analytics {
     }
 
     try {
-      await invoke('track_event', { eventName, properties });
+      await (await getPlatform()).analytics.trackEvent(eventName, properties);
     } catch (error) {
       console.error(`Failed to track event ${eventName}:`, error);
     }
@@ -97,7 +101,7 @@ export class Analytics {
     }
 
     try {
-      await invoke('identify_user', { userId, properties });
+      await (await getPlatform()).analytics.identify(userId, properties);
       this.currentUserId = userId;
     } catch (error) {
       console.error(`Failed to identify user ${userId}:`, error);
@@ -112,11 +116,11 @@ export class Analytics {
     }
 
     try {
-      const sessionId = await invoke('start_analytics_session', { userId });
+      const sessionId = await (await getPlatform()).analytics.startSession(userId);
       this.currentUserId = userId;
       this.reportedTranscriptionErrorCodes.clear();
       
-      return sessionId as string;
+      return sessionId;
     } catch (error) {
       console.error('Failed to start analytics session:', error);
       return null;
@@ -127,7 +131,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('end_analytics_session');
+      await (await getPlatform()).analytics.endSession();
     } catch (error) {
       console.error('Failed to end analytics session:', error);
     }
@@ -137,7 +141,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_daily_active_user');
+      await (await getPlatform()).analytics.trackDailyActiveUser();
     } catch (error) {
       console.error('Failed to track daily active user:', error);
     }
@@ -147,7 +151,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_user_first_launch');
+      await (await getPlatform()).analytics.trackUserFirstLaunch();
     } catch (error) {
       console.error('Failed to track user first launch:', error);
     }
@@ -157,7 +161,7 @@ export class Analytics {
     if (!this.initialized) return false;
 
     try {
-      return await invoke('is_analytics_session_active');
+      return await (await getPlatform()).analytics.isSessionActive();
     } catch (error) {
       console.error('Failed to check session status:', error);
       return false;
@@ -168,8 +172,8 @@ export class Analytics {
   static async getPersistentUserId(): Promise<string> {
     try {
       // First check if we have a stored user ID
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       
       let userId = await store.get<string>('user_id');
       
@@ -197,8 +201,8 @@ export class Analytics {
 
   static async checkAndTrackFirstLaunch(): Promise<void> {
     try {
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       
       const isFirstLaunch = await store.get<boolean>('is_first_launch');
       
@@ -220,8 +224,8 @@ export class Analytics {
 
   static async checkAndTrackDailyUsage(): Promise<void> {
     try {
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       
       const today = new Date().toISOString().split('T')[0];
       const lastTrackedDate = await store.get<string>('last_daily_tracked');
@@ -305,8 +309,8 @@ export class Analytics {
   // Helper methods for analytics.json store
   static async calculateDaysSince(dateKey: string): Promise<number | null> {
     try {
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       const dateStr = await store.get<string>(dateKey);
       if (!dateStr) return null;
       const diffMs = Date.now() - new Date(dateStr).getTime();
@@ -319,8 +323,8 @@ export class Analytics {
 
   static async updateMeetingCount(): Promise<void> {
     try {
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
 
       const totalMeetings = (await store.get<number>('total_meetings') || 0) + 1;
       await store.set('total_meetings', totalMeetings);
@@ -339,8 +343,8 @@ export class Analytics {
 
   static async getMeetingsCountToday(): Promise<number> {
     try {
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       const today = new Date().toISOString().split('T')[0];
       const dailyCounts = await store.get<Record<string, number>>('daily_meeting_counts') || {};
       return dailyCounts[today] || 0;
@@ -352,8 +356,8 @@ export class Analytics {
 
   static async hasUsedFeatureBefore(featureName: string): Promise<boolean> {
     try {
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       const features = await store.get<Record<string, any>>('features_used') || {};
       return !!features[featureName];
     } catch (error) {
@@ -364,8 +368,8 @@ export class Analytics {
 
   static async markFeatureUsed(featureName: string): Promise<void> {
     try {
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       const features = await store.get<Record<string, any>>('features_used') || {};
 
       if (!features[featureName]) {
@@ -392,8 +396,8 @@ export class Analytics {
       const deviceInfo = await this.getDeviceInfo();
       const daysSinceLast = await this.calculateDaysSince('last_meeting_date');
 
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
       const totalMeetings = await store.get<number>('total_meetings') || 0;
 
       this.sessionStartTime = Date.now();
@@ -498,8 +502,8 @@ export class Analytics {
 
     try {
       const deviceInfo = await this.getDeviceInfo();
-      const { Store } = await import('@tauri-apps/plugin-store');
-      const store = await Store.load('analytics.json');
+      const platform = await getPlatform();
+      const store = await platform.storage.load('analytics.json');
 
       // Get today's date
       const today = new Date().toISOString().split('T')[0];
@@ -538,7 +542,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_meeting_started', { meetingId });
+      await (await getPlatform()).analytics.trackMeetingStarted(meetingId);
     } catch (error) {
       console.error('Failed to track meeting started:', error);
     }
@@ -548,7 +552,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_recording_started', { meetingId });
+      await (await getPlatform()).analytics.trackRecordingStarted(meetingId);
     } catch (error) {
       console.error('Failed to track recording started:', error);
     }
@@ -558,7 +562,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_recording_stopped', { meetingId, durationSeconds });
+      await (await getPlatform()).analytics.trackRecordingStopped(meetingId, durationSeconds);
     } catch (error) {
       console.error('Failed to track recording stopped:', error);
     }
@@ -568,7 +572,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_meeting_deleted', { meetingId });
+      await (await getPlatform()).analytics.trackMeetingDeleted(meetingId);
     } catch (error) {
       console.error('Failed to track meeting deleted:', error);
     }
@@ -578,7 +582,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_settings_changed', { settingType, newValue });
+      await (await getPlatform()).analytics.trackSettingsChanged(settingType, newValue);
     } catch (error) {
       console.error('Failed to track settings changed:', error);
     }
@@ -588,7 +592,7 @@ export class Analytics {
     if (!this.initialized) return;
 
     try {
-      await invoke('track_feature_used', { featureName });
+      await (await getPlatform()).analytics.trackFeatureUsed(featureName);
     } catch (error) {
       console.error('Failed to track feature used:', error);
     }
@@ -656,13 +660,10 @@ export class Analytics {
 
     try {
       console.log('Tracking backend connection event:', { success, error });
-      await invoke('track_event', {
-        eventName: 'backend_connection',
-        properties: {
-          success: success.toString(),
-          error: error || '',
-          timestamp: new Date().toISOString()
-        }
+      await (await getPlatform()).analytics.trackEvent('backend_connection', {
+        success: success.toString(),
+        error: error || '',
+        timestamp: new Date().toISOString()
       });
       console.log('Backend connection event tracked successfully');
     } catch (error) {
@@ -696,12 +697,9 @@ export class Analytics {
 
     try {
       console.log('Tracking transcription error event:', { errorCode });
-      await invoke('track_event', {
-        eventName: 'transcription_error',
-        properties: {
-          error_code: errorCode,
-          timestamp: new Date().toISOString()
-        }
+      await (await getPlatform()).analytics.trackEvent('transcription_error', {
+        error_code: errorCode,
+        timestamp: new Date().toISOString()
       });
       console.log('Transcription error event tracked successfully');
     } catch (error) {
@@ -718,12 +716,9 @@ export class Analytics {
 
     try {
       console.log('Tracking transcription success event:', { duration });
-      await invoke('track_event', {
-        eventName: 'transcription_success',
-        properties: {
-          duration: duration ? duration.toString() : '',
-          timestamp: new Date().toISOString()
-        }
+      await (await getPlatform()).analytics.trackEvent('transcription_success', {
+        duration: duration ? duration.toString() : '',
+        timestamp: new Date().toISOString()
       });
       console.log('Transcription success event tracked successfully');
     } catch (error) {
@@ -785,7 +780,7 @@ export class Analytics {
 
     try {
       console.log('Tracking summary generation completed event:', { modelProvider, modelName, success, durationSeconds, errorMessage });
-      await invoke('track_summary_generation_completed', {
+      await (await getPlatform()).analytics.trackSummaryGenerationCompleted({
         modelProvider,
         modelName,
         success,
@@ -806,10 +801,7 @@ export class Analytics {
 
     try {
       console.log('Tracking summary regenerated event:', { modelProvider, modelName });
-      await invoke('track_summary_regenerated', {
-        modelProvider,
-        modelName
-      });
+      await (await getPlatform()).analytics.trackSummaryRegenerated(modelProvider, modelName);
       console.log('Summary regenerated event tracked successfully');
     } catch (error) {
       console.error('Failed to track summary regenerated:', error);
@@ -824,7 +816,7 @@ export class Analytics {
 
     try {
       console.log('Tracking model changed event:', { oldProvider, oldModel, newProvider, newModel });
-      await invoke('track_model_changed', {
+      await (await getPlatform()).analytics.trackModelChanged({
         oldProvider,
         oldModel,
         newProvider,
@@ -844,9 +836,7 @@ export class Analytics {
 
     try {
       console.log('Tracking custom prompt used event:', { promptLength });
-      await invoke('track_custom_prompt_used', {
-        promptLength
-      });
+      await (await getPlatform()).analytics.trackCustomPromptUsed(promptLength);
       console.log('Custom prompt used event tracked successfully');
     } catch (error) {
       console.error('Failed to track custom prompt used:', error);

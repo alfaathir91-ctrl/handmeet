@@ -5,8 +5,25 @@
  * Pure 1-to-1 wrapper - no error handling changes, exact same behavior as direct invoke/listen calls.
  */
 
-import { invoke } from '@tauri-apps/api/core';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { listen as tauriListen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event';
+import { detectRuntime } from '@/platform/runtime';
+
+// This file keeps calling Tauri directly until the recording gate in
+// docs/RECORDING_READINESS.md §12 passes. Until then the web version has no
+// recorder: it reports idle, never fires events, and rejects every command.
+const isWeb = () => detectRuntime() === 'web';
+
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (isWeb()) {
+    return Promise.reject(new Error('Recording is not available in the browser yet'));
+  }
+  return args === undefined ? tauriInvoke<T>(command) : tauriInvoke<T>(command, args);
+}
+
+function listen<T>(event: string, callback: EventCallback<T>): Promise<UnlistenFn> {
+  return isWeb() ? Promise.resolve(() => {}) : tauriListen<T>(event, callback);
+}
 
 export type StopOutcome = 'stopped' | 'already_stopping' | 'not_active';
 
@@ -57,6 +74,7 @@ export class RecordingService {
    * @returns Promise<boolean>
    */
   async isRecording(): Promise<boolean> {
+    if (isWeb()) return false;
     return invoke<boolean>('is_recording');
   }
 
@@ -65,6 +83,17 @@ export class RecordingService {
    * @returns Promise with full recording state
    */
   async getRecordingState(): Promise<RecordingState> {
+    if (isWeb()) {
+      return {
+        is_recording: false,
+        is_paused: false,
+        is_active: false,
+        recording_duration: null,
+        active_duration: null,
+        total_pause_duration: 0,
+        current_pause_duration: null,
+      };
+    }
     return invoke<RecordingState>('get_recording_state');
   }
 

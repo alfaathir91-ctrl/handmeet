@@ -1,34 +1,24 @@
-import { invoke } from '@tauri-apps/api/core';
+import { getPlatform } from '@/platform';
 import { normaliseLanguageCode } from '@/lib/summary-languages';
+import type {
+  MeetingSummaryLanguagePreference,
+  RawSummaryLanguagePreference,
+  SummaryLanguageDetectionReason,
+  SummaryLanguageDetectionResult,
+  SummaryLanguageStorage,
+} from '@/types/platform';
 
 export const SUMMARY_LANGUAGE_RECENTS_KEY = 'summaryLanguageRecents';
 export const SUMMARY_LANGUAGE_DEFAULT_KEY = 'summaryLanguageDefault';
 const SUMMARY_LANGUAGE_FALLBACK_PREFIX = 'summaryLanguageFallback';
 const DETECTED_SUMMARY_LANGUAGE_FALLBACK_PREFIX = 'detectedSummaryLanguageFallback';
 
-export type SummaryLanguageStorage = 'metadata' | 'local_fallback';
-
-export interface MeetingSummaryLanguagePreference {
-  language: string | null;
-  storage: SummaryLanguageStorage;
-}
-
-type RawMeetingSummaryLanguagePreference =
-  | MeetingSummaryLanguagePreference
-  | string
-  | null;
-
-export type SummaryLanguageDetectionReason =
-  | 'detected'
-  | 'tie'
-  | 'low_confidence'
-  | 'unsupported'
-  | 'empty';
-
-export interface SummaryLanguageDetectionResult {
-  language: string | null;
-  reason: SummaryLanguageDetectionReason;
-}
+export type {
+  MeetingSummaryLanguagePreference,
+  SummaryLanguageDetectionReason,
+  SummaryLanguageDetectionResult,
+  SummaryLanguageStorage,
+};
 
 export function readPinnedSummaryLanguageDefault(): string | null {
   if (typeof window === 'undefined') return null;
@@ -81,7 +71,7 @@ function writeLanguageFallback(
 }
 
 function normalisePreferenceResponse(
-  raw: RawMeetingSummaryLanguagePreference
+  raw: RawSummaryLanguagePreference
 ): MeetingSummaryLanguagePreference {
   if (raw && typeof raw === 'object' && 'storage' in raw) {
     return {
@@ -100,9 +90,7 @@ export async function readMeetingSummaryLanguage(
   meetingId: string
 ): Promise<MeetingSummaryLanguagePreference> {
   const response = normalisePreferenceResponse(
-    await invoke<RawMeetingSummaryLanguagePreference>('api_get_meeting_summary_language', {
-      meetingId,
-    })
+    await (await getPlatform()).meetings.getSummaryLanguage(meetingId)
   );
 
   if (response.storage === 'local_fallback') {
@@ -122,10 +110,7 @@ export async function saveMeetingSummaryLanguage(
 ): Promise<MeetingSummaryLanguagePreference> {
   const normalised = language ? normaliseLanguageCode(language) : null;
   const response = normalisePreferenceResponse(
-    await invoke<RawMeetingSummaryLanguagePreference>('api_save_meeting_summary_language', {
-      meetingId,
-      summaryLanguage: normalised,
-    })
+    await (await getPlatform()).meetings.saveSummaryLanguage(meetingId, normalised)
   );
 
   if (response.storage === 'local_fallback') {
@@ -156,10 +141,7 @@ export async function applyPinnedSummaryLanguageToMeeting(meetingId: string): Pr
 
 export async function readCachedDetectedSummaryLanguage(meetingId: string): Promise<string | null> {
   const response = normalisePreferenceResponse(
-    await invoke<RawMeetingSummaryLanguagePreference>(
-      'api_get_meeting_detected_summary_language',
-      { meetingId }
-    )
+    await (await getPlatform()).meetings.getDetectedSummaryLanguage(meetingId)
   );
 
   if (response.storage === 'local_fallback') {
@@ -176,13 +158,7 @@ export async function saveCachedDetectedSummaryLanguage(
 ): Promise<void> {
   const normalised = language ? normaliseLanguageCode(language) : null;
   const response = normalisePreferenceResponse(
-    await invoke<RawMeetingSummaryLanguagePreference>(
-      'api_save_meeting_detected_summary_language',
-      {
-        meetingId,
-        detectedSummaryLanguage: normalised,
-      }
-    )
+    await (await getPlatform()).meetings.saveDetectedSummaryLanguage(meetingId, normalised)
   );
 
   if (response.storage === 'local_fallback') {
@@ -200,10 +176,8 @@ export async function saveCachedDetectedSummaryLanguage(
 export async function detectTranscriptSummaryLanguage(
   transcriptTexts: string[]
 ): Promise<SummaryLanguageDetectionResult> {
-  const detection = await invoke<SummaryLanguageDetectionResult>(
-    'api_detect_transcript_summary_language',
-    { transcriptTexts }
-  );
+  const platform = await getPlatform();
+  const detection = await platform.meetings.detectSummaryLanguage(transcriptTexts);
 
   return {
     language: normaliseLanguageCode(detection.language),

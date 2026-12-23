@@ -4,7 +4,8 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import { SelectedDevices } from '@/components/DeviceSelection';
 import { configService, ModelConfig } from '@/services/configService';
-import { getPlatform } from '@/platform';
+import { detectRuntime, getPlatform } from '@/platform';
+import { capabilitiesFor } from '@/platform/capabilities';
 import type { NotificationSettings } from '@/types/platform';
 import Analytics from '@/lib/analytics';
 import { toast } from 'sonner';
@@ -350,6 +351,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const loadDevicePreferences = async () => {
       try {
+        // Device preferences only matter where recording exists
+        if (!capabilitiesFor(detectRuntime()).recording) return;
+
         const prefs = await configService.getRecordingPreferences();
         if (prefs && (prefs.preferred_mic_device || prefs.preferred_system_device)) {
           setSelectedDevices({

@@ -6,6 +6,16 @@ afterAll(() => {
   mock.module('@tauri-apps/api/core', () => originalCore);
   mock.module('@tauri-apps/api/event', () => originalEvents);
 });
+// These tests exercise the desktop path, so present the Tauri runtime.
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  value: Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }),
+});
+afterAll(() => {
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
 let backendActive = false;
 const handlers = new Map<string, (event: { payload: any }) => void>();
 mock.module('@tauri-apps/api/core', () => ({ invoke: async () => ({

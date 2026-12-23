@@ -2,6 +2,17 @@ import { afterAll, describe, expect, mock, test } from 'bun:test';
 const originalCore = { ...await import('@tauri-apps/api/core') };
 afterAll(() => { mock.module('@tauri-apps/api/core', () => originalCore); });
 
+// These tests exercise the desktop path, so present the Tauri runtime.
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  value: Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }),
+});
+afterAll(() => {
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
+
 let sessionSequence = 0;
 const invokeMock = mock(async (command: string, _args?: unknown) =>
   command === 'start_analytics_session' ? `session_${++sessionSequence}` : null);
@@ -11,6 +22,7 @@ mock.module('@tauri-apps/api/core', () => ({ ...originalCore,
 }));
 // The analytics module must load after the Tauri invoke mock is registered.
 const { Analytics } = await import('../../src/lib/analytics');
+const { createWebPlatform, resetPlatformForTesting, setPlatformForTesting } = await import('../../src/platform');
 
 describe('summary generation analytics', () => {
   test('sends whole seconds and preserves an omitted duration', async () => {
@@ -43,6 +55,23 @@ describe('summary generation analytics', () => {
       ],
     ]);
   });
+});
+
+test('the web version never sends analytics', async () => {
+  Analytics.reset();
+  setPlatformForTesting(createWebPlatform());
+  invokeMock.mockClear();
+  try {
+    await Analytics.init();
+    await Analytics.startSession('test-user');
+    await Analytics.track('some_event', { a: '1' });
+    await Analytics.trackPageView('home');
+    await Analytics.trackSummaryGenerationCompleted('ollama', 'model', true, 1);
+    expect(invokeMock.mock.calls).toEqual([]);
+  } finally {
+    Analytics.reset();
+    resetPlatformForTesting();
+  }
 });
 
 test('transcription error spike containment', async () => {

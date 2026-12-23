@@ -9,6 +9,7 @@ import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { ModalType } from '@/hooks/useModalState';
 import { useIsLinux } from '@/hooks/usePlatform';
+import { useCapabilities } from '@/hooks/useCapabilities';
 import { useMemo } from 'react';
 
 /**
@@ -36,6 +37,7 @@ export function TranscriptPanel({
   const { isRecording, isPaused } = useRecordingState();
   const { checkPermissions, isChecking, hasSystemAudio, hasMicrophone } = usePermissionCheck();
   const isLinux = useIsLinux();
+  const { recording: canRecord } = useCapabilities();
 
   // Convert transcripts to segments for virtualized view
   const segments = useMemo(() =>
@@ -89,8 +91,8 @@ export function TranscriptPanel({
         </div>
       </div>
 
-      {/* Permission Warning - Not needed on Linux */}
-      {!isRecording && !isChecking && !isLinux && (
+      {/* Permission Warning - Not needed on Linux or where recording is unavailable */}
+      {canRecord && !isRecording && !isChecking && !isLinux && (
         <div className="flex justify-center px-4 pt-4">
           <PermissionWarning
             hasMicrophone={hasMicrophone}

@@ -9,8 +9,8 @@ import AnalyticsProvider from '@/components/AnalyticsProvider'
 import { Toaster, toast } from 'sonner'
 import "sonner/dist/styles.css"
 import { useState, useEffect, useCallback } from 'react'
-import { listen, UnlistenFn } from '@tauri-apps/api/event'
-import { invoke } from '@tauri-apps/api/core'
+import { getPlatform, type UnlistenFn } from '@/platform'
+import { useCapabilities } from '@/hooks/useCapabilities'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RecordingStateProvider } from '@/contexts/RecordingStateContext'
 import { OllamaDownloadProvider } from '@/contexts/OllamaDownloadContext'
@@ -46,9 +46,10 @@ function ConditionalImportDialog({
   importFilePath: string | null;
 }) {
   const { betaFeatures } = useConfig();
+  const { audioImport } = useCapabilities();
 
   // Only mount ImportAudioDialog (and its hooks/listeners) when feature is enabled
-  if (!betaFeatures.importAndRetranscribe) {
+  if (!audioImport || !betaFeatures.importAndRetranscribe) {
     return null;
   }
 
@@ -78,18 +79,24 @@ export default function RootLayout({
 
   useEffect(() => {
     // Check onboarding status first
-    invoke<{ completed: boolean } | null>('get_onboarding_status')
-      .then((status) => {
-        const isComplete = status?.completed ?? false
-        setOnboardingCompleted(isComplete)
+    const checkOnboarding = async () => {
+      const platform = await getPlatform()
+      // Onboarding sets up the native app, so the web version opens straight away
+      if (!platform.system.isDesktop) return
 
-        if (!isComplete) {
-          console.log('[Layout] Onboarding not completed, showing onboarding flow')
-          setShowOnboarding(true)
-        } else {
-          console.log('[Layout] Onboarding completed, showing main app')
-        }
-      })
+      const status = await platform.onboarding.getStatus()
+      const isComplete = status?.completed ?? false
+      setOnboardingCompleted(isComplete)
+
+      if (!isComplete) {
+        console.log('[Layout] Onboarding not completed, showing onboarding flow')
+        setShowOnboarding(true)
+      } else {
+        console.log('[Layout] Onboarding completed, showing main app')
+      }
+    }
+
+    checkOnboarding()
       .catch((error) => {
         console.error('[Layout] Failed to check onboarding status:', error)
         // Default to showing onboarding if we can't check
@@ -144,8 +151,10 @@ export default function RootLayout({
     const cleanedUpRef = { current: false };
 
     const setupListeners = async () => {
+      const { system } = await getPlatform();
+
       // Drag enter/over - show overlay only if beta feature is enabled
-      const unlistenDragEnter = await listen('tauri://drag-enter', () => {
+      const unlistenDragEnter = await system.onFileDragEnter(() => {
         if (loadBetaFeatures().importAndRetranscribe) {
           setShowDropOverlay(true);
         }
@@ -157,7 +166,7 @@ export default function RootLayout({
       unlisteners.push(unlistenDragEnter);
 
       // Drag leave - hide overlay
-      const unlistenDragLeave = await listen('tauri://drag-leave', () => {
+      const unlistenDragLeave = await system.onFileDragLeave(() => {
         setShowDropOverlay(false);
       });
       if (cleanedUpRef.current) {
@@ -168,9 +177,9 @@ export default function RootLayout({
       unlisteners.push(unlistenDragLeave);
 
       // Drop - process files
-      const unlistenDrop = await listen<{ paths: string[] }>('tauri://drag-drop', (event) => {
+      const unlistenDrop = await system.onFileDrop((paths) => {
         setShowDropOverlay(false);
-        handleFileDrop(event.payload.paths);
+        handleFileDrop(paths);
       });
       if (cleanedUpRef.current) {
         unlistenDrop();

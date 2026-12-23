@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { recordingService, type RecordingState as BackendRecordingState } from '@/services/recordingService';
-import { getPlatform } from '@/platform';
+import { detectRuntime, getPlatform } from '@/platform';
 import type { RecordingShutdownProgress } from '@/platform/types';
 import { toast } from 'sonner';
 import { listen } from '@tauri-apps/api/event';
@@ -182,6 +182,9 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
    * Set up event listeners for backend state changes
    */
   useEffect(() => {
+    // No recorder exists in the browser, so there is nothing to listen to
+    if (detectRuntime() === 'web') return;
+
     console.log('[RecordingStateContext] Setting up event listeners');
     const unsubscribers: (() => void)[] = [];
 
@@ -288,6 +291,8 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
   }, []);
 
   useEffect(() => {
+    if (detectRuntime() === 'web') return;
+
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     listen<{ error: boolean; message: string }>('linux-audio-notice', ({ payload }) => {

@@ -14,6 +14,16 @@ const invoke = mock((command: string, args: Record<string, unknown>) => new Prom
   requests.push({ command, args, resolve, reject });
 }));
 mock.module('@tauri-apps/api/core', () => ({ ...originalCore, invoke }));
+// These tests exercise the desktop path, so present the Tauri runtime.
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  value: Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }),
+});
+afterAll(() => {
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
 const { usePaginatedTranscripts } = await import('../../src/hooks/usePaginatedTranscripts');
 afterAll(() => mock.module('@tauri-apps/api/core', () => originalCore));
 

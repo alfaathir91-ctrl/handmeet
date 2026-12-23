@@ -447,7 +447,7 @@ test('getPlatform clears a rejected cached promise so a later call retries', asy
 // Web adapter: every stub rejects with PlatformNotImplementedError
 // ---------------------------------------------------------------------------
 
-const webUnimplementedCases = [
+const webPortCases = [
   // recording (8)
   ['recording', 'recording', 'start', (p) => p.recording.start()],
   ['recording', 'recording', 'pause', (p) => p.recording.pause()],
@@ -931,7 +931,72 @@ const webUnimplementedCases = [
     'onImportError',
     (p) => p.audioImport.onImportError(() => {}),
   ],
+  // onboarding, analytics, permissions and summary processing
+  ['meetings', 'meetings', 'getMetadata', (p) => p.meetings.getMetadata('m-1')],
+  ['meetings', 'meetings', 'processTranscript', (p) => p.meetings.processTranscript({ text: 't', model: 'ollama', modelName: 'm', meetingId: 'm-1', chunkSize: 40000, overlap: 1000, customPrompt: '', templateId: 'std', summaryLanguage: null })],
+  ['meetings', 'meetings', 'cancelSummary', (p) => p.meetings.cancelSummary('m-1', 'p-1')],
+  ['meetings', 'meetings', 'getSummaryLanguage', (p) => p.meetings.getSummaryLanguage('m-1')],
+  ['meetings', 'meetings', 'saveSummaryLanguage', (p) => p.meetings.saveSummaryLanguage('m-1', 'fr')],
+  ['meetings', 'meetings', 'getDetectedSummaryLanguage', (p) => p.meetings.getDetectedSummaryLanguage('m-1')],
+  ['meetings', 'meetings', 'saveDetectedSummaryLanguage', (p) => p.meetings.saveDetectedSummaryLanguage('m-1', null)],
+  ['meetings', 'meetings', 'detectSummaryLanguage', (p) => p.meetings.detectSummaryLanguage(['hello'])],
+  ['models.parakeet', 'models.parakeet', 'retryDownload', (p) => p.models.parakeet.retryDownload('p')],
+  ['models.builtinAi', 'models.builtinAi', 'getRecommendedModel', (p) => p.models.builtinAi.getRecommendedModel()],
+  ['audio', 'audio', 'requestMicrophonePermission', (p) => p.audio.requestMicrophonePermission()],
+  ['audio', 'audio', 'requestSystemAudioPermission', (p) => p.audio.requestSystemAudioPermission()],
+  ['database', 'database', 'isFirstLaunch', (p) => p.database.isFirstLaunch()],
+  ['database', 'database', 'findDefaultLegacyDatabase', (p) => p.database.findDefaultLegacyDatabase()],
+  ['onboarding', 'onboarding', 'getStatus', (p) => p.onboarding.getStatus()],
+  ['onboarding', 'onboarding', 'saveStatus', (p) => p.onboarding.saveStatus({ version: '1.0', completed: false, current_step: 2, model_status: { parakeet: 'x', summary: 'y' }, last_updated: 'now' })],
+  ['onboarding', 'onboarding', 'complete', (p) => p.onboarding.complete('qwen')],
+  ['analytics', 'analytics', 'init', (p) => p.analytics.init()],
+  ['analytics', 'analytics', 'disable', (p) => p.analytics.disable()],
+  ['analytics', 'analytics', 'isEnabled', (p) => p.analytics.isEnabled()],
+  ['analytics', 'analytics', 'trackEvent', (p) => p.analytics.trackEvent('e', { a: '1' })],
+  ['analytics', 'analytics', 'identify', (p) => p.analytics.identify('u', { a: '1' })],
+  ['analytics', 'analytics', 'startSession', (p) => p.analytics.startSession('u')],
+  ['analytics', 'analytics', 'endSession', (p) => p.analytics.endSession()],
+  ['analytics', 'analytics', 'isSessionActive', (p) => p.analytics.isSessionActive()],
+  ['analytics', 'analytics', 'trackDailyActiveUser', (p) => p.analytics.trackDailyActiveUser()],
+  ['analytics', 'analytics', 'trackUserFirstLaunch', (p) => p.analytics.trackUserFirstLaunch()],
+  ['analytics', 'analytics', 'trackMeetingStarted', (p) => p.analytics.trackMeetingStarted('m-1')],
+  ['analytics', 'analytics', 'trackRecordingStarted', (p) => p.analytics.trackRecordingStarted('m-1')],
+  ['analytics', 'analytics', 'trackRecordingStopped', (p) => p.analytics.trackRecordingStopped('m-1', 5)],
+  ['analytics', 'analytics', 'trackMeetingDeleted', (p) => p.analytics.trackMeetingDeleted('m-1')],
+  ['analytics', 'analytics', 'trackSettingsChanged', (p) => p.analytics.trackSettingsChanged('s', 'v')],
+  ['analytics', 'analytics', 'trackFeatureUsed', (p) => p.analytics.trackFeatureUsed('f')],
+  ['analytics', 'analytics', 'trackSummaryGenerationCompleted', (p) => p.analytics.trackSummaryGenerationCompleted({ modelProvider: 'ollama', modelName: 'm', success: true, durationSeconds: 3, errorMessage: undefined })],
+  ['analytics', 'analytics', 'trackSummaryRegenerated', (p) => p.analytics.trackSummaryRegenerated('ollama', 'm')],
+  ['analytics', 'analytics', 'trackModelChanged', (p) => p.analytics.trackModelChanged({ oldProvider: 'a', oldModel: 'b', newProvider: 'c', newModel: 'd' })],
+  ['analytics', 'analytics', 'trackCustomPromptUsed', (p) => p.analytics.trackCustomPromptUsed(12)],
+  ['analytics', 'analytics', 'trackConsentEnabled', (p) => p.analytics.trackConsentEnabled()],
+  ['analytics', 'analytics', 'trackConsentDisabled', (p) => p.analytics.trackConsentDisabled()],
+  ['analytics', 'analytics', 'trackTransparencyViewed', (p) => p.analytics.trackTransparencyViewed()],
+  ['system', 'system', 'onFileDragEnter', (p) => p.system.onFileDragEnter(() => {})],
+  ['system', 'system', 'onFileDragLeave', (p) => p.system.onFileDragLeave(() => {})],
+  ['system', 'system', 'onFileDrop', (p) => p.system.onFileDrop(() => {})],
 ];
+
+// Nothing emits these events in a browser, so subscribing succeeds and never fires.
+const isSubscription = ([, , method]) => /^on[A-Z]/.test(method);
+const webSubscriptionCases = webPortCases.filter(isSubscription);
+const webUnimplementedCases = webPortCases.filter((entry) => !isSubscription(entry));
+
+test('web adapter: every event subscription resolves to a no-op unlisten', async () => {
+  const harness = createHarness();
+  const platform = harness.loadPlatform().createWebPlatform();
+
+  assert.equal(webSubscriptionCases.length, 26);
+  for (const [label, , method, call] of webSubscriptionCases) {
+    const unlisten = await call(platform);
+    assert.equal(typeof unlisten, 'function', `${label}.${method} returns an unlisten function`);
+    assert.doesNotThrow(() => {
+      unlisten();
+      unlisten();
+    });
+  }
+  assert.equal(harness.state.listenCalls.length, 0);
+});
 
 test('web adapter: every unimplemented port method rejects with PlatformNotImplementedError', async () => {
   const harness = createHarness();
@@ -1700,6 +1765,246 @@ const tauriInvokeCases = [
     'initialize_fresh_database',
     undefined,
   ],
+  [
+    'meetings.getMetadata',
+    (p) => p.meetings.getMetadata('m-1'),
+    'api_get_meeting_metadata',
+    { meetingId: 'm-1' },
+  ],
+  [
+    'meetings.processTranscript',
+    (p) => p.meetings.processTranscript({ text: 't', model: 'ollama', modelName: 'm', meetingId: 'm-1', chunkSize: 40000, overlap: 1000, customPrompt: '', templateId: 'std', summaryLanguage: null }),
+    'api_process_transcript',
+    { text: 't', model: 'ollama', modelName: 'm', meetingId: 'm-1', chunkSize: 40000, overlap: 1000, customPrompt: '', templateId: 'std', summaryLanguage: null },
+  ],
+  [
+    'meetings.cancelSummary',
+    (p) => p.meetings.cancelSummary('m-1', 'p-1'),
+    'api_cancel_summary',
+    { meetingId: 'm-1', processId: 'p-1' },
+  ],
+  [
+    'meetings.getSummaryLanguage',
+    (p) => p.meetings.getSummaryLanguage('m-1'),
+    'api_get_meeting_summary_language',
+    { meetingId: 'm-1' },
+  ],
+  [
+    'meetings.saveSummaryLanguage',
+    (p) => p.meetings.saveSummaryLanguage('m-1', 'fr'),
+    'api_save_meeting_summary_language',
+    { meetingId: 'm-1', summaryLanguage: 'fr' },
+  ],
+  [
+    'meetings.getDetectedSummaryLanguage',
+    (p) => p.meetings.getDetectedSummaryLanguage('m-1'),
+    'api_get_meeting_detected_summary_language',
+    { meetingId: 'm-1' },
+  ],
+  [
+    'meetings.saveDetectedSummaryLanguage',
+    (p) => p.meetings.saveDetectedSummaryLanguage('m-1', null),
+    'api_save_meeting_detected_summary_language',
+    { meetingId: 'm-1', detectedSummaryLanguage: null },
+  ],
+  [
+    'meetings.detectSummaryLanguage',
+    (p) => p.meetings.detectSummaryLanguage(['hello']),
+    'api_detect_transcript_summary_language',
+    { transcriptTexts: ['hello'] },
+  ],
+  [
+    'models.parakeet.retryDownload',
+    (p) => p.models.parakeet.retryDownload('p'),
+    'parakeet_retry_download',
+    { modelName: 'p' },
+  ],
+  [
+    'models.builtinAi.getRecommendedModel',
+    (p) => p.models.builtinAi.getRecommendedModel(),
+    'builtin_ai_get_recommended_model',
+    undefined,
+  ],
+  [
+    'audio.requestMicrophonePermission',
+    (p) => p.audio.requestMicrophonePermission(),
+    'trigger_microphone_permission',
+    undefined,
+  ],
+  [
+    'audio.requestSystemAudioPermission',
+    (p) => p.audio.requestSystemAudioPermission(),
+    'trigger_system_audio_permission_command',
+    undefined,
+  ],
+  [
+    'database.isFirstLaunch',
+    (p) => p.database.isFirstLaunch(),
+    'check_first_launch',
+    undefined,
+  ],
+  [
+    'database.findDefaultLegacyDatabase',
+    (p) => p.database.findDefaultLegacyDatabase(),
+    'check_default_legacy_database',
+    undefined,
+  ],
+  [
+    'onboarding.getStatus',
+    (p) => p.onboarding.getStatus(),
+    'get_onboarding_status',
+    undefined,
+  ],
+  [
+    'onboarding.saveStatus',
+    (p) => p.onboarding.saveStatus({ version: '1.0', completed: false, current_step: 2, model_status: { parakeet: 'x', summary: 'y' }, last_updated: 'now' }),
+    'save_onboarding_status_cmd',
+    { status: { version: '1.0', completed: false, current_step: 2, model_status: { parakeet: 'x', summary: 'y' }, last_updated: 'now' } },
+  ],
+  [
+    'onboarding.complete',
+    (p) => p.onboarding.complete('qwen'),
+    'complete_onboarding',
+    { model: 'qwen' },
+  ],
+  [
+    'analytics.init',
+    (p) => p.analytics.init(),
+    'init_analytics',
+    undefined,
+  ],
+  [
+    'analytics.disable',
+    (p) => p.analytics.disable(),
+    'disable_analytics',
+    undefined,
+  ],
+  [
+    'analytics.isEnabled',
+    (p) => p.analytics.isEnabled(),
+    'is_analytics_enabled',
+    undefined,
+  ],
+  [
+    'analytics.trackEvent',
+    (p) => p.analytics.trackEvent('e', { a: '1' }),
+    'track_event',
+    { eventName: 'e', properties: { a: '1' } },
+  ],
+  [
+    'analytics.identify',
+    (p) => p.analytics.identify('u', { a: '1' }),
+    'identify_user',
+    { userId: 'u', properties: { a: '1' } },
+  ],
+  [
+    'analytics.startSession',
+    (p) => p.analytics.startSession('u'),
+    'start_analytics_session',
+    { userId: 'u' },
+  ],
+  [
+    'analytics.endSession',
+    (p) => p.analytics.endSession(),
+    'end_analytics_session',
+    undefined,
+  ],
+  [
+    'analytics.isSessionActive',
+    (p) => p.analytics.isSessionActive(),
+    'is_analytics_session_active',
+    undefined,
+  ],
+  [
+    'analytics.trackDailyActiveUser',
+    (p) => p.analytics.trackDailyActiveUser(),
+    'track_daily_active_user',
+    undefined,
+  ],
+  [
+    'analytics.trackUserFirstLaunch',
+    (p) => p.analytics.trackUserFirstLaunch(),
+    'track_user_first_launch',
+    undefined,
+  ],
+  [
+    'analytics.trackMeetingStarted',
+    (p) => p.analytics.trackMeetingStarted('m-1'),
+    'track_meeting_started',
+    { meetingId: 'm-1' },
+  ],
+  [
+    'analytics.trackRecordingStarted',
+    (p) => p.analytics.trackRecordingStarted('m-1'),
+    'track_recording_started',
+    { meetingId: 'm-1' },
+  ],
+  [
+    'analytics.trackRecordingStopped',
+    (p) => p.analytics.trackRecordingStopped('m-1', 5),
+    'track_recording_stopped',
+    { meetingId: 'm-1', durationSeconds: 5 },
+  ],
+  [
+    'analytics.trackMeetingDeleted',
+    (p) => p.analytics.trackMeetingDeleted('m-1'),
+    'track_meeting_deleted',
+    { meetingId: 'm-1' },
+  ],
+  [
+    'analytics.trackSettingsChanged',
+    (p) => p.analytics.trackSettingsChanged('s', 'v'),
+    'track_settings_changed',
+    { settingType: 's', newValue: 'v' },
+  ],
+  [
+    'analytics.trackFeatureUsed',
+    (p) => p.analytics.trackFeatureUsed('f'),
+    'track_feature_used',
+    { featureName: 'f' },
+  ],
+  [
+    'analytics.trackSummaryGenerationCompleted',
+    (p) => p.analytics.trackSummaryGenerationCompleted({ modelProvider: 'ollama', modelName: 'm', success: true, durationSeconds: 3, errorMessage: undefined }),
+    'track_summary_generation_completed',
+    { modelProvider: 'ollama', modelName: 'm', success: true, durationSeconds: 3, errorMessage: undefined },
+  ],
+  [
+    'analytics.trackSummaryRegenerated',
+    (p) => p.analytics.trackSummaryRegenerated('ollama', 'm'),
+    'track_summary_regenerated',
+    { modelProvider: 'ollama', modelName: 'm' },
+  ],
+  [
+    'analytics.trackModelChanged',
+    (p) => p.analytics.trackModelChanged({ oldProvider: 'a', oldModel: 'b', newProvider: 'c', newModel: 'd' }),
+    'track_model_changed',
+    { oldProvider: 'a', oldModel: 'b', newProvider: 'c', newModel: 'd' },
+  ],
+  [
+    'analytics.trackCustomPromptUsed',
+    (p) => p.analytics.trackCustomPromptUsed(12),
+    'track_custom_prompt_used',
+    { promptLength: 12 },
+  ],
+  [
+    'analytics.trackConsentEnabled',
+    (p) => p.analytics.trackConsentEnabled(),
+    'track_analytics_enabled',
+    undefined,
+  ],
+  [
+    'analytics.trackConsentDisabled',
+    (p) => p.analytics.trackConsentDisabled(),
+    'track_analytics_disabled',
+    undefined,
+  ],
+  [
+    'analytics.trackTransparencyViewed',
+    (p) => p.analytics.trackTransparencyViewed(),
+    'track_analytics_transparency_viewed',
+    undefined,
+  ],
 ];
 
 test('Tauri adapter: every invoke port forwards the exact command, args, and result', async () => {
@@ -1938,6 +2243,29 @@ test('Tauri adapter: all listener ports subscribe to the right event and unwrap 
       assert.equal(afterUnlisten.count, 0, `${label} no listener remains after unlisten`);
       assert.equal(callbackCalls.length, 1, `${label} callback not invoked after unlisten`);
     }
+  });
+});
+
+test('Tauri adapter: native file drag & drop events reach the system port', async () => {
+  const harness = createHarness();
+  const index = harness.loadPlatform();
+
+  await withWindowAsync({ __TAURI_INTERNALS__: {} }, async () => {
+    const { system } = await index.getPlatform();
+    const calls = [];
+    const unlisteners = [
+      await system.onFileDragEnter((...args) => calls.push(['enter', ...args])),
+      await system.onFileDragLeave((...args) => calls.push(['leave', ...args])),
+      await system.onFileDrop((...args) => calls.push(['drop', ...args])),
+    ];
+
+    harness.deliver('tauri://drag-enter', { paths: ['/a.mp3'] }, 1);
+    harness.deliver('tauri://drag-leave', null, 2);
+    harness.deliver('tauri://drag-drop', { paths: ['/a.mp3', '/b.wav'] }, 3);
+    assert.deepStrictEqual(calls, [['enter'], ['leave'], ['drop', ['/a.mp3', '/b.wav']]]);
+
+    unlisteners.forEach((unlisten) => unlisten());
+    assert.equal(harness.deliver('tauri://drag-drop', { paths: [] }, 4).count, 0);
   });
 });
 

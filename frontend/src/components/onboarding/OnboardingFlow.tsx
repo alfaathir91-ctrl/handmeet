@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { useOnboarding } from '@/contexts/OnboardingContext';
+import { getPlatform } from '@/platform';
 import {
   WelcomeStep,
   PermissionsStep,
@@ -19,9 +20,8 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     // Check if running on macOS
     const checkPlatform = async () => {
       try {
-        // Dynamic import to avoid SSR issues if any
-        const { platform } = await import('@tauri-apps/plugin-os');
-        setIsMac(platform() === 'macos');
+        const platform = await getPlatform();
+        setIsMac((await platform.system.getOsPlatform()) === 'macos');
       } catch (e) {
         console.error('Failed to detect platform:', e);
         // Fallback
