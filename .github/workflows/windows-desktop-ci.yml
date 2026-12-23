@@ -6,6 +6,9 @@ name: Windows Desktop CI
 
 on:
   workflow_dispatch:
+  push:
+    branches-ignore:
+      - main
   pull_request:
     branches:
       - main
