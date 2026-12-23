@@ -980,13 +980,14 @@ const webPortCases = [
 // Nothing emits these events in a browser, so subscribing succeeds and never fires.
 const isSubscription = ([, , method]) => /^on[A-Z]/.test(method);
 const webSubscriptionCases = webPortCases.filter(isSubscription);
-// Backed by the local server; covered by the HTTP contract tests below.
-const webServerMethods = new Set([
+// Implemented on web; covered by their own tests below.
+const webMeetingMethods = new Set([
   'list', 'get', 'saveTranscript', 'getTranscriptsPage', 'deleteMeeting', 'saveMeetingTitle',
-  'searchTranscripts', 'getMetadata',
+  'searchTranscripts', 'getMetadata', 'getSummaryLanguage', 'saveSummaryLanguage',
+  'getDetectedSummaryLanguage', 'saveDetectedSummaryLanguage',
 ]);
 const webUnimplementedCases = webPortCases.filter(
-  (entry) => !isSubscription(entry) && !(entry[1] === 'meetings' && webServerMethods.has(entry[2]))
+  (entry) => !isSubscription(entry) && !(entry[1] === 'meetings' && webMeetingMethods.has(entry[2]))
 );
 
 test('web adapter: every event subscription resolves to a no-op unlisten', async () => {
@@ -1074,6 +1075,20 @@ test('web adapter: each server-backed method makes one exact same-origin request
       assert.deepStrictEqual([calls[0].url, calls[0].method, calls[0].body], [url, method, body]);
     });
   }
+});
+
+test('web adapter: summary languages stay in the browser', async () => {
+  const { meetings } = createHarness().loadPlatform().createWebPlatform();
+  await withFetch(() => { throw new Error('must not call the server'); }, async () => {
+    for (const answer of [
+      await meetings.getSummaryLanguage('m-1'),
+      await meetings.saveSummaryLanguage('m-1', 'id'),
+      await meetings.getDetectedSummaryLanguage('m-1'),
+      await meetings.saveDetectedSummaryLanguage('m-1', 'id'),
+    ]) {
+      assert.deepStrictEqual(answer, { language: null, storage: 'local_fallback' });
+    }
+  });
 });
 
 test('web adapter: server failures become readable errors', async () => {

@@ -69,7 +69,11 @@ def test_invalid_input_is_rejected_and_nothing_is_saved(client):
     response = client.post(
         "/api/meetings", content=raw, headers={"content-type": "application/json"}
     )
-    assert response.status_code in (400, 422)
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("Invalid transcripts.0.duration: ")
+    secret = client.post("/api/meetings", json={"title": "ok", "transcripts": "private words"})
+    assert secret.status_code == 422
+    assert "private words" not in secret.text
     assert client.get("/api/meetings").json() == []
 
 

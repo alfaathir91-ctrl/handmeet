@@ -277,5 +277,17 @@ Catatan penting sebelum batch berikutnya:
 - Menu yang disembunyikan di web: rekam, impor audio, folder rekaman, retranskripsi, cek pembaruan, persetujuan analytics, serta tab Settings General, Recordings, Transcription, dan Beta. Pilihan model AI diganti pemberitahuan.
 - `updateService.ts` dan `UpdateDialog.tsx` memuat updater Tauri secara lazy dan hanya di desktop.
 - `PermissionsStep` di macOS kini mengirim `preferencePane` ke `open_system_settings`. Sebelumnya argumen wajib itu tidak dikirim.
-- Daftar rapat, pengaturan, model, dan ringkasan di web masih menolak dengan error bertipe yang tercatat di console, sampai backend web tersedia.
+- Pengaturan, model, dan ringkasan di web masih menolak dengan error bertipe yang tercatat di console, sampai backend web mendukungnya. Daftar rapat sudah berfungsi sejak Fase 3 (§13).
 - Smoke test aplikasi desktop belum dilakukan untuk perubahan ini.
+
+---
+
+## 13. Fase 3: server lokal, penyimpanan rapat, dan layar status
+
+- Backend web ada di `server/` (FastAPI + SQLite, hanya `127.0.0.1:5168`). Cara menjalankan, daftar API, dan aturannya ada di `server/README.md`. Desktop tidak memakainya.
+- `platform/server.ts` adalah satu-satunya pemanggil HTTP ke server itu. Error server menjadi `ServerError` dengan pesan yang bisa ditampilkan.
+- Method `MeetingsPort` yang kini berfungsi di web: `list`, `get`, `getMetadata`, `getTranscriptsPage`, `saveTranscript`, `saveMeetingTitle`, `deleteMeeting`, `searchTranscripts`. Preferensi bahasa ringkasan disimpan di localStorage, sama seperti desktop untuk rapat tanpa folder.
+- Capability baru `localServer` (desktop `false`, web `true`) menampilkan tombol **New meeting** di sidebar dan tab **Settings > Status**.
+- Layar status memeriksa Whisper, Ollama, model, mikrofon, dan disk, masing-masing dengan cara memperbaikinya. Method barunya `system.getServerStatus`; mikrofon diperiksa di browser (`lib/microphone-status.ts`).
+- Jika server mati, sidebar web mempertahankan daftar terakhir dan menampilkan pesan. Perilaku desktop tidak berubah.
+- Tombol **Generate Summary** masih tampil di web, tetapi baru berfungsi pada Fase 6.

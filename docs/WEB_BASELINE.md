@@ -17,7 +17,7 @@
 | `frontend/.next`, `frontend/out` | Tidak ada |
 | `frontend/src-tauri/target` | Tidak ada |
 | `frontend/src-tauri/binaries` | Tidak ada (sidecar `llama-helper`/`ffmpeg` belum di-stage) |
-| `server/` (HandMeet Web) | Belum ada |
+| `server/` (HandMeet Web) | Belum ada saat baseline; dibuat pada Fase 3 |
 | Ukuran | `frontend` 10.6 MB, `frontend/src-tauri` 4.6 MB, `backend` 0.8 MB, `docs` 33.1 MB |
 | Submodule | `backend/whisper.cpp` ada sebagai direktori **kosong** (submodule belum di-init) |
 

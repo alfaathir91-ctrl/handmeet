@@ -14,7 +14,7 @@
 | **pnpm** | **9.15.9** (eksak) | Install & build frontend | `AGENTS.md`, `docs/BUILDING.md`, `lockfileVersion: 9.0` | **Tidak ada** |
 | **Bun** | **1.3.x** (selaras `@types/bun 1.3.14`) | Menjalankan test `bun:test` | `frontend/package.json` devDependency, 14 test memakai `bun:test` | **Tidak ada** |
 | **Rust + Cargo** | **stable ≥ 1.77** | Build desktop Tauri, sidecar `llama-helper` | `rust-version = "1.77"` di root `Cargo.toml` dan `frontend/src-tauri/Cargo.toml` | **Tidak ada** |
-| **Python** | **3.12** (alternatif 3.11) | Backend HandMeet Web mulai Fase 2 | `backend/requirements.txt` (fastapi 0.115.9, pydantic 2.11.5, pandas 2.2.3) | **Tidak ada** |
+| **Python** | **3.13** | Backend HandMeet Web mulai Fase 3 | `server/requirements.txt` | **Tidak ada** |
 | **Git** | Bawaan GitHub Desktop atau ≥ 2.40 | Version control | Repository belum punya `.git` | **Ada (2.56.1)** |
 | **GitHub Desktop** | Terbaru | Commit/push tanpa terminal | Preferensi pengguna | **Tidak ada** |
 | **CMake** | ≥ 3.22 | Build Tauri/Whisper | `docs/BUILDING.md` | **Tidak ada** |
@@ -52,7 +52,7 @@ Catatan:
 |---|---|
 | Fase 1 — adapter skeleton | Node ≥18.17, pnpm 9.15.9 |
 | Fase 2 — migrasi Tauri → adapter | Node, pnpm, Bun (test) |
-| Fase 3 — backend FastAPI | Python 3.12, pnpm |
+| Fase 3 — backend FastAPI | Python 3.13, pnpm |
 | Fase 4 — browser recording | Node, pnpm |
 | Fase 5 — Whisper STT | Docker Desktop, Git + submodule whisper.cpp, CMake (jika build native), FFmpeg |
 | Fase 6 — summary Ollama | Ollama, Python |
@@ -190,7 +190,7 @@ Strategi disarankan 3-2-1: salinan kerja + ZIP di drive eksternal + repository G
 | Rust + Cargo | Sebelum build desktop | Unduh `rustup-init.exe` dari rustup.rs dan jalankan (jendela console interaktif, tekan Enter untuk default) | Tambahkan komponen `rustfmt`, `clippy` bila diminta |
 | Visual Studio Build Tools | Sebelum build desktop | Installer Microsoft, pilih workload **Desktop development with C++** | Wajib untuk linker MSVC |
 | CMake | Sebelum build desktop | Installer MSI dari cmake.org, centang "Add CMake to PATH" | |
-| Python 3.12 | Sebelum Fase 3 | Installer python.org, centang **Add python.exe to PATH** dan **py launcher** | Jangan pilih versi 3.13 untuk dependency legacy |
+| Python 3.13 | Sebelum Fase 3 | Installer python.org | 3.11/3.12 tidak lagi mendapat installer Windows. Dependency legacy di `backend/` tidak dipakai |
 | GitHub Desktop | Sekarang | Installer GUI dari desktop.github.com | Menggantikan kebutuhan terminal Git |
 | Ollama | Fase 6 | Installer Windows dari ollama.com | Opsional sampai summary dikerjakan |
 | Docker Desktop | Fase 5/7 | Installer GUI dari docker.com | WSL2 diminta saat instalasi |
@@ -209,7 +209,7 @@ Tandai semua sebelum menyentuh source code:
 - [ ] pnpm tepat 9.15.9 (`pnpm --version`)
 - [ ] Bun 1.3.x, atau keputusan eksplisit menunda test (`bun --version`)
 - [ ] Rust stable ≥ 1.77 + Cargo (`rustc --version`, `cargo --version`) jika build desktop akan divalidasi
-- [ ] Python 3.12 (opsional untuk Fase 1)
+- [ ] Python 3.13 (opsional untuk Fase 1)
 - [ ] GitHub Desktop terpasang dan sudah sign in
 
 **Repository & backup**
@@ -250,7 +250,7 @@ Tandai semua sebelum menyentuh source code:
 | Rust/MSVC/CMake belum lengkap | Build desktop gagal, smoke test tidak bisa | Siapkan toolchain sebelum memulai Fase 1; Fase 1 UI masih bisa dikerjakan tanpa Tauri |
 | Submodule diinisialisasi terlalu dini | `backend/` berubah, melanggar batasan | Jangan jalankan sampai Fase 5 disetujui |
 | Model/audio/secret ter-commit | Repo besar, kebocoran data | Periksa Changes sebelum commit; `.gitignore`; `.env` hanya di backup lokal |
-| `server/data/` belum di-ignore | Database/audio HandMeet ikut ter-commit | Tambahkan `server/data/` ke `.gitignore` pada fase backend (perubahan konfigurasi terpisah, dengan persetujuan) |
+| `server/data/` belum di-ignore | Database/audio HandMeet ikut ter-commit | Selesai: `server/data/` sudah ada di `.gitignore` sejak Fase 3 |
 | Backup tertimpa | Kehilangan pekerjaan | 3-2-1: working copy + ZIP eksternal + GitHub privat |
 | GitHub Desktop tidak bisa menangani submodule | Blocker Fase 5 | Inisialisasi submodule via terminal saat itu, atau unduh ZIP dengan persetujuan |
 | Tidak ada CI yang menjalankan test | Regresi lolos | Jalankan lint/build/test manual sebelum setiap commit fase |

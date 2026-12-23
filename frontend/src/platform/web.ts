@@ -27,6 +27,7 @@ import type {
   ImportResult,
   MeetingsPort,
   Meeting,
+  MeetingSummaryLanguagePreference,
   MeetingTemplate,
   ModelConfig,
   ModelDownloadCompletePayload,
@@ -135,6 +136,13 @@ export function createWebPlatform(): Platform {
 
   const meetingPath = (meetingId: string) => `/api/meetings/${encodeURIComponent(meetingId)}`;
 
+  // Same answer as the desktop app gives for a meeting without a folder: the caller
+  // (lib/summary-language-preferences.ts) then keeps the choice in localStorage.
+  const keepLanguageInBrowser = async (): Promise<MeetingSummaryLanguagePreference> => ({
+    language: null,
+    storage: 'local_fallback',
+  });
+
   const meetings: MeetingsPort = {
     list: () => serverRequest<Meeting[]>('GET', '/api/meetings'),
     get: (meetingId: string) => serverRequest<Meeting>('GET', meetingPath(meetingId)),
@@ -177,18 +185,10 @@ export function createWebPlatform(): Platform {
     async cancelSummary(): Promise<never> {
       return notImplemented('meetings', 'cancelSummary');
     },
-    async getSummaryLanguage(): Promise<never> {
-      return notImplemented('meetings', 'getSummaryLanguage');
-    },
-    async saveSummaryLanguage(): Promise<never> {
-      return notImplemented('meetings', 'saveSummaryLanguage');
-    },
-    async getDetectedSummaryLanguage(): Promise<never> {
-      return notImplemented('meetings', 'getDetectedSummaryLanguage');
-    },
-    async saveDetectedSummaryLanguage(): Promise<never> {
-      return notImplemented('meetings', 'saveDetectedSummaryLanguage');
-    },
+    getSummaryLanguage: keepLanguageInBrowser,
+    saveSummaryLanguage: keepLanguageInBrowser,
+    getDetectedSummaryLanguage: keepLanguageInBrowser,
+    saveDetectedSummaryLanguage: keepLanguageInBrowser,
     async detectSummaryLanguage(): Promise<never> {
       return notImplemented('meetings', 'detectSummaryLanguage');
     },
