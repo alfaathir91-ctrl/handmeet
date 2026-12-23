@@ -1,8 +1,9 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { recordingService } from '@/services/recordingService';
+import { recordingService, type RecordingState as BackendRecordingState } from '@/services/recordingService';
 import { getPlatform } from '@/platform';
+import type { RecordingShutdownProgress } from '@/platform/types';
 import { toast } from 'sonner';
 import { listen } from '@tauri-apps/api/event';
 import { resolveDeviceLabel } from '@/lib/audioDevices';
@@ -51,6 +52,13 @@ interface RecordingStateContextType extends RecordingState {
   isStartingRecording: boolean;
 }
 
+// `recording-error` and, on Linux, `linux-audio-notice` report the same failure.
+// A shared toast id makes the second one replace the first.
+const showNativeError = (message: string) =>
+  toast.error(message, { id: `native-error:${message}`, duration: 8000 });
+
+const CAPTURE_STOPPED_TOAST_ID = 'capture-stopped';
+
 const RecordingStateContext = createContext<RecordingStateContextType | null>(null);
 
 export const useRecordingState = () => {
@@ -73,6 +81,36 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
   });
 
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const statusRef = useRef(state.status);
+  statusRef.current = state.status;
+  const deadCapturePollsRef = useRef(0);
+
+  /**
+   * A fatal native error ends audio capture while `is_recording` stays true, so
+   * the UI would keep showing a live recording. Two consecutive polls are
+   * required because a normal stop briefly reports the same combination.
+   */
+  const checkCaptureAlive = (backendState: BackendRecordingState) => {
+    const stopping = [
+      RecordingStatus.STOPPING,
+      RecordingStatus.PROCESSING_TRANSCRIPTS,
+      RecordingStatus.SAVING,
+    ].includes(statusRef.current);
+    const captureDead = backendState.is_recording && !backendState.is_paused && !backendState.is_active;
+    if (!captureDead || stopping) {
+      if (deadCapturePollsRef.current >= 2) toast.dismiss(CAPTURE_STOPPED_TOAST_ID);
+      deadCapturePollsRef.current = 0;
+      return;
+    }
+    deadCapturePollsRef.current += 1;
+    if (deadCapturePollsRef.current === 2) {
+      toast.error('Audio capture has stopped', {
+        id: CAPTURE_STOPPED_TOAST_ID,
+        description: 'Nothing more is being recorded. Press Stop to save what was captured.',
+        duration: Infinity,
+      });
+    }
+  };
 
   // NEW: Status setter with logging
   const setStatus = useCallback((status: RecordingStatus, message?: string) => {
@@ -101,6 +139,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         recordingDuration: backendState.recording_duration,
         activeDuration: backendState.active_duration,
       }));
+      checkCaptureAlive(backendState);
 
       console.log('[RecordingStateContext] Synced with backend:', backendState);
     } catch (error) {
@@ -164,7 +203,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         });
         unsubscribers.push(unlistenStarting);
 
-        const unlistenShutdown = await listen<{ stage: string }>('recording-shutdown-progress', ({ payload }) => {
+        const unlistenShutdown = await listen<RecordingShutdownProgress>('recording-shutdown-progress', ({ payload }) => {
           if (payload.stage !== 'stopping_audio') return;
           setState(prev => (prev.status === RecordingStatus.RECORDING ||
             (prev.status === RecordingStatus.IDLE && prev.isRecording))
@@ -244,7 +283,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     let unlisten: (() => void) | undefined;
     listen<{ error: boolean; message: string }>('linux-audio-notice', ({ payload }) => {
       if (cancelled) return;
-      if (payload.error) toast.error(payload.message, { duration: 8000 });
+      if (payload.error) showNativeError(payload.message);
       else toast.info(payload.message, { duration: 6000 });
     }).then(fn => { if (cancelled) fn(); else unlisten = fn; }).catch(console.error);
     return () => { cancelled = true; unlisten?.(); };
@@ -372,7 +411,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
             typeof message === 'string' && message.trim()
               ? message.trim().slice(0, 500)
               : 'Recording failed. Please try again.';
-          toast.error(safeMessage, { duration: 8000 });
+          showNativeError(safeMessage);
           // Never overwrite the status of an active recording session.
           setState(prev => prev.isRecording
             ? prev

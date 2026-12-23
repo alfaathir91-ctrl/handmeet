@@ -11,10 +11,11 @@ afterAll(() => {
 });
 
 let backendActive = false;
+let captureDead = false;
 const handlers = new Map<string, Array<(event: { payload: any }) => void>>();
 mock.module('@tauri-apps/api/core', () => ({
   invoke: async () => ({
-    is_recording: backendActive,
+    is_recording: backendActive || captureDead,
     is_paused: false,
     is_active: backendActive,
     recording_duration: null,
@@ -35,7 +36,7 @@ mock.module('@tauri-apps/api/event', () => ({
 }));
 const toastError = mock((..._args: any[]) => {});
 mock.module('sonner', () => ({
-  toast: { error: toastError, info: () => {}, success: () => {}, warning: () => {} },
+  toast: { error: toastError, info: () => {}, success: () => {}, warning: () => {}, dismiss: () => {} },
 }));
 
 const { resetPlatformForTesting } = await import('../../src/platform');
@@ -54,6 +55,7 @@ function Status() {
 
 beforeEach(() => {
   backendActive = false;
+  captureDead = false;
   handlers.clear();
   toastError.mockClear();
   Object.defineProperty(globalThis, 'window', {
@@ -137,4 +139,30 @@ test('listener is removed on unmount and not duplicated on remount', async () =>
 
   await mount();
   expect(handlers.get('recording-error')?.length).toBe(1);
+});
+
+test('the Linux notice for the same failure reuses the toast id', async () => {
+  await mount();
+  await act(async () => {
+    deliver('recording-error', 'Capture failed');
+    deliver('linux-audio-notice', { error: true, message: 'Capture failed' });
+  });
+  expect(toastError).toHaveBeenCalledTimes(2);
+  expect(toastError.mock.calls[0][1].id).toBe(toastError.mock.calls[1][1].id);
+});
+
+test('capture that dies mid-recording warns once, but not during a stop', async () => {
+  const warnings = () => toastError.mock.calls.filter(([title]) => title === 'Audio capture has stopped').length;
+  const wait = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
+
+  await mount();
+  await act(async () => { deliver('recording-started', {}); });
+  await act(async () => { deliver('recording-shutdown-progress', { stage: 'stopping_audio' }); });
+  captureDead = true;
+  await wait(1300);
+  expect(warnings()).toBe(0);
+
+  await act(async () => { state.setStatus(RecordingStatus.RECORDING); });
+  await wait(1800);
+  expect(warnings()).toBe(1);
 });

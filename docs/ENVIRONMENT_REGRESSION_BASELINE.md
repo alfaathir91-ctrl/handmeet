@@ -130,7 +130,7 @@ Sumber: `docs/RECORDING_READINESS.md` §4 dan audit ulang Rust/frontend. **Tidak
 
 Tabel §4.2–§4.3 mencatat kondisi di 50b6961, sebelum keputusan ini diterapkan.
 
-1. **Diintegrasikan:** `transcript-chunk-loss-detected` (`TranscriptsPort.onTranscriptChunkLoss`, toast global). `recording-error` ditangani di perubahan P0.
+1. **Diintegrasikan:** `transcript-chunk-loss-detected` (`TranscriptsPort.onTranscriptChunkLoss`, toast global). `recording-error` (`RecordingPort.onError`, dari P0): pesan yang sama dari `linux-audio-notice` tidak tampil dua kali, dan UI memperingatkan bila penangkapan audio mati saat `is_recording` masih `true`.
 2. **Listener dan method port dihapus:** `transcription-complete`, `transcript-error`, `chunk-drop-warning`, `request-recording-toggle`.
 3. **Bukan pengganti:** `transcription-queue-complete` dikirim sebelum worker selesai. Penanda selesai adalah `recording-stopped`, karena `stop_recording` menunggu transkripsi lebih dulu.
 4. **Diperbaiki:** `transcription-error` dengan `phase: active` tidak lagi menjalankan alur setelah stop, karena Rust tetap merekam.
