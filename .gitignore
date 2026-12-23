@@ -77,3 +77,21 @@ experiments/
 target/
 
 frontend/src-tauri/binaries/
+
+# HandMeet Web local server: user data, models and audio never enter this public repo
+/server/data/
+/server/.venv/
+/server/bin/
+/server/**/*.sqlite3*
+/server/**/*.bin
+/server/**/*.gguf
+/server/**/*.mp3
+/server/**/*.m4a
+/server/**/*.mp4
+/server/**/*.wav
+/server/**/*.webm
+/server/**/*.ogg
+/server/**/*.flac
+/server/**/*.log
+__pycache__/
+.pytest_cache/
