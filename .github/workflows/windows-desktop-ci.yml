@@ -70,6 +70,31 @@ jobs:
         working-directory: frontend
         run: pnpm build
 
+  server:
+    name: Local server tests
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+          cache-dependency-path: server/requirements*.txt
+
+      - name: Install server dependencies
+        working-directory: server
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run server tests
+        working-directory: server
+        run: python -m pytest
+
   desktop:
     name: Desktop build and Rust tests
     needs: frontend
