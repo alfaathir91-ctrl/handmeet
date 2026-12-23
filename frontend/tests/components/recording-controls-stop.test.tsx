@@ -20,12 +20,16 @@ const invoke = mock(async (command: string) => {
 });
 mock.module('@tauri-apps/api/core', () => ({ invoke }));
 mock.module('@tauri-apps/api/path', () => ({ appDataDir: async () => '/tmp' }));
-mock.module('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
+const handlers = new Map<string, (event: { payload: any }) => void>();
+mock.module('@tauri-apps/api/event', () => ({ listen: async (name: string, handler: any) => {
+  handlers.set(name, handler);
+  return () => { handlers.delete(name); };
+} }));
 mock.module('../../src/contexts/RecordingStateContext', () => ({
   useRecordingState: () => ({ isPaused: false, isStartingRecording: false, isStopping: globalStopping }),
 }));
 mock.module('../../src/lib/analytics', () => ({ default: {
-  trackButtonClick: () => {}, trackTranscriptionSuccess: () => {},
+  trackButtonClick: () => {}, trackTranscriptionSuccess: () => {}, trackTranscriptionError: () => {},
 } }));
 const Container = ({ children }: any) => <div>{children}</div>;
 mock.module('../../src/components/ui/tooltip', () => ({
@@ -107,4 +111,17 @@ test('global stopping keeps the processing indicator after a losing Stop', async
   expect(JSON.stringify(renderer!.toJSON())).toContain('Processing recording...');
   expect(postprocess).not.toHaveBeenCalled();
   globalStopping = false;
+});
+
+test('an active transcription error does not end the recording UI', async () => {
+  const postprocess = mock(() => {});
+  await act(async () => {
+    renderer = create(<RecordingControls isRecording barHeights={[]} onRecordingStop={postprocess}
+      onRecordingStart={() => {}} onTranscriptReceived={() => {}}
+      isRecordingDisabled={false} isParentProcessing={false} />);
+  });
+  await act(async () => { handlers.get('transcription-error')!({ payload: {
+    error: 'engine failed', userMessage: 'Transcription failed', actionable: false, phase: 'active',
+  } }); });
+  expect(postprocess).not.toHaveBeenCalled();
 });

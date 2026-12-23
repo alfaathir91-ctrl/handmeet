@@ -526,23 +526,10 @@ describe('createTauriPlatform', () => {
         payload: { id: 't-1', text: 'hello' },
       },
       {
-        label: 'transcripts.onTranscriptionComplete',
-        register: (cb) => platform.transcripts.onTranscriptionComplete(cb),
-        event: 'transcription-complete',
-        payload: { ignored: true },
-        zeroArg: true,
-      },
-      {
         label: 'transcripts.onTranscriptionError',
         register: (cb) => platform.transcripts.onTranscriptionError(cb),
         event: 'transcription-error',
         payload: { error: 'e', userMessage: 'u', actionable: true, phase: 'active' },
-      },
-      {
-        label: 'transcripts.onTranscriptError',
-        register: (cb) => platform.transcripts.onTranscriptError(cb),
-        event: 'transcript-error',
-        payload: 'raw error',
       },
       {
         label: 'transcripts.onSpeechDetected',
@@ -552,10 +539,10 @@ describe('createTauriPlatform', () => {
         zeroArg: true,
       },
       {
-        label: 'transcripts.onChunkDropWarning',
-        register: (cb) => platform.transcripts.onChunkDropWarning(cb),
-        event: 'chunk-drop-warning',
-        payload: 'warning text',
+        label: 'transcripts.onTranscriptChunkLoss',
+        register: (cb) => platform.transcripts.onTranscriptChunkLoss(cb),
+        event: 'transcript-chunk-loss-detected',
+        payload: { chunks_queued: 5, chunks_completed: 4, chunks_lost: 1, message: 'lost' },
       },
       {
         label: 'models.onWhisperDownloadProgress',

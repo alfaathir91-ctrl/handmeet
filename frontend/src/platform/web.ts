@@ -66,6 +66,7 @@ import type {
   TranscriptConfig,
   TranscriptSearchResult,
   TranscriptsPort,
+  TranscriptChunkLoss,
   TranscriptionErrorPayload,
   TranscriptionStatus,
   TranscriptUpdate,
@@ -176,22 +177,18 @@ export function createWebPlatform(): Platform {
     ): Promise<UnlistenFn> {
       notImplemented('transcripts', 'onTranscriptUpdate');
     },
-    async onTranscriptionComplete(_callback: () => void): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onTranscriptionComplete');
-    },
     async onTranscriptionError(
       _callback: (error: TranscriptionErrorPayload) => void
     ): Promise<UnlistenFn> {
       notImplemented('transcripts', 'onTranscriptionError');
     },
-    async onTranscriptError(_callback: (error: string) => void): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onTranscriptError');
-    },
     async onSpeechDetected(_callback: () => void): Promise<UnlistenFn> {
       notImplemented('transcripts', 'onSpeechDetected');
     },
-    async onChunkDropWarning(_callback: (warning: string) => void): Promise<UnlistenFn> {
-      notImplemented('transcripts', 'onChunkDropWarning');
+    async onTranscriptChunkLoss(
+      _callback: (loss: TranscriptChunkLoss) => void
+    ): Promise<UnlistenFn> {
+      notImplemented('transcripts', 'onTranscriptChunkLoss');
     },
     async startRetranscription(
       _request: StartRetranscriptionRequest

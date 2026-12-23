@@ -118,6 +118,18 @@ export interface RecordingState {
   is_active: boolean;
   recording_duration: number | null;
   active_duration: number | null;
+  total_pause_duration: number;
+  current_pause_duration: number | null;
+}
+
+/** Payload of `recording-shutdown-progress`. */
+export interface RecordingShutdownProgress {
+  stage: 'stopping_audio' | 'processing_transcripts' | 'unloading_model' | 'finalizing' | 'complete';
+  message: string;
+  progress: number;
+  /** Only present on the periodic updates while transcripts are draining. */
+  detailed?: boolean;
+  elapsed_seconds?: number;
 }
 
 export interface RecordingPort {
@@ -158,15 +170,21 @@ export interface MeetingsPort {
 // Transcripts
 // ---------------------------------------------------------------------------
 
+/** Payload of `transcript-chunk-loss-detected`. */
+export interface TranscriptChunkLoss {
+  chunks_queued: number;
+  chunks_completed: number;
+  chunks_lost: number;
+  message: string;
+}
+
 export interface TranscriptsPort {
   getHistory(): Promise<Transcript[]>;
   getStatus(): Promise<TranscriptionStatus>;
   onTranscriptUpdate(callback: (update: TranscriptUpdate) => void): Promise<UnlistenFn>;
-  onTranscriptionComplete(callback: () => void): Promise<UnlistenFn>;
   onTranscriptionError(callback: (error: TranscriptionErrorPayload) => void): Promise<UnlistenFn>;
-  onTranscriptError(callback: (error: string) => void): Promise<UnlistenFn>;
   onSpeechDetected(callback: () => void): Promise<UnlistenFn>;
-  onChunkDropWarning(callback: (warning: string) => void): Promise<UnlistenFn>;
+  onTranscriptChunkLoss(callback: (loss: TranscriptChunkLoss) => void): Promise<UnlistenFn>;
   startRetranscription(
     request: StartRetranscriptionRequest
   ): Promise<RetranscriptionStarted>;

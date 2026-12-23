@@ -126,12 +126,16 @@ Sumber: `docs/RECORDING_READINESS.md` §4 dan audit ulang Rust/frontend. **Tidak
 | `parakeet-model-loading-started/completed/failed` | `parakeet_engine/commands.rs:83,99,108` | Status loading model Parakeet tidak dipakai |
 | `database-initialized`, `first-launch-detected`, `import-warning` | `database/commands.rs:169,219`, `database/setup.rs:23`, `audio/import.rs:490` | Event app-wide tanpa konsumen frontend |
 
-### 4.4 Usulan keputusan (belum diterapkan; butuh persetujuan)
+### 4.4 Keputusan (disetujui 2026-12-23: frontend dulu, Rust ditunda)
 
-1. **Pertahankan dan integrasikan:** `recording-error` dan `transcript-chunk-loss-detected` karena berdampak pada kepercayaan pengguna.
-2. **Ganti konsumsi:** `useRecordingStop` sebaiknya menunggu `transcription-queue-complete` (aktif) alih-alih `transcription-complete` (mati), sambil mempertahankan polling.
-3. **Nyatakan legacy/opsional:** `recording-saved`, `system-audio-*` (kecuali dibutuhkan UI), `transcript-error`, `chunk-drop-warning`, `request-recording-toggle`.
-4. **Hapus atau wiring ulang:** listener mati hanya setelah keputusan di atas disetujui.
+Tabel §4.2–§4.3 mencatat kondisi di 50b6961, sebelum keputusan ini diterapkan.
+
+1. **Diintegrasikan:** `transcript-chunk-loss-detected` (`TranscriptsPort.onTranscriptChunkLoss`, toast global). `recording-error` ditangani di perubahan P0.
+2. **Listener dan method port dihapus:** `transcription-complete`, `transcript-error`, `chunk-drop-warning`, `request-recording-toggle`.
+3. **Bukan pengganti:** `transcription-queue-complete` dikirim sebelum worker selesai. Penanda selesai adalah `recording-stopped`, karena `stop_recording` menunggu transkripsi lebih dulu.
+4. **Diperbaiki:** `transcription-error` dengan `phase: active` tidak lagi menjalankan alur setelah stop, karena Rust tetap merekam.
+5. **Tidak dipakai, tanpa perubahan kode:** `recording-saved`, `system-audio-*`, `transcription-warning`, `transcription-progress`, `transcription-queue-complete`, `model-loading-*`, `parakeet-model-loading-*`, `import-warning`.
+6. **Ditunda (Rust):** hitung potongan yang gagal ditranskripsi sebagai hilang; laporkan kegagalan simpan audio lewat `recording-stopped`.
 
 ---
 
@@ -144,7 +148,7 @@ Sumber: `docs/RECORDING_READINESS.md` §4 dan audit ulang Rust/frontend. **Tidak
 | Bun suite hijau | ⚠️ 85/85 dengan `bun test --isolate`; 84/85 tanpa isolasi karena interferensi module cache antar file |
 | Desktop build berhasil | ❌ Rust/MSVC/CMake tidak tersedia |
 | Desktop recording smoke test berhasil | ❌ Belum dijalankan |
-| Drift kontrak diputuskan | ⚠️ Baru diusulkan (§4.4), belum disetujui |
+| Drift kontrak diputuskan | ✅ Disetujui (§4.4); perbaikan Rust ditunda |
 | RecordingPort final direview independen | ⚠️ Desain ada di `docs/RECORDING_READINESS.md`, belum final |
 
 ### Langkah pembuka yang dibutuhkan

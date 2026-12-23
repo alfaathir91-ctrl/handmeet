@@ -16,6 +16,8 @@ export interface RecordingState {
   is_active: boolean;
   recording_duration: number | null;
   active_duration: number | null;
+  total_pause_duration: number;
+  current_pause_duration: number | null;
 }
 
 export interface RecordingStoppedPayload {
@@ -175,17 +177,6 @@ export class RecordingService {
    */
   async onRecordingResumed(callback: () => void): Promise<UnlistenFn> {
     return listen('recording-resumed', callback);
-  }
-
-  /**
-   * Listen for chunk-drop-warning event (audio buffer overflow)
-   * @param callback - Function to call when chunks are dropped
-   * @returns Promise that resolves to unlisten function
-   */
-  async onChunkDropWarning(callback: (warning: string) => void): Promise<UnlistenFn> {
-    return listen<string>('chunk-drop-warning', (event) => {
-      callback(event.payload);
-    });
   }
 
   /**

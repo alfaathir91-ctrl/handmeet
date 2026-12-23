@@ -496,29 +496,22 @@ const webUnimplementedCases = [
   ['meetings', 'meetings', 'saveMeetingTitle', (p) => p.meetings.saveMeetingTitle('m-1', 'New')],
   ['meetings', 'meetings', 'searchTranscripts', (p) => p.meetings.searchTranscripts('hello')],
   ['meetings', 'meetings', 'getSummary', (p) => p.meetings.getSummary('m-1')],
-  // transcripts (13)
+  // transcripts (11)
   ['transcripts', 'transcripts', 'getHistory', (p) => p.transcripts.getHistory()],
   ['transcripts', 'transcripts', 'getStatus', (p) => p.transcripts.getStatus()],
   ['transcripts', 'transcripts', 'onTranscriptUpdate', (p) => p.transcripts.onTranscriptUpdate(() => {})],
   [
     'transcripts',
     'transcripts',
-    'onTranscriptionComplete',
-    (p) => p.transcripts.onTranscriptionComplete(() => {}),
-  ],
-  [
-    'transcripts',
-    'transcripts',
     'onTranscriptionError',
     (p) => p.transcripts.onTranscriptionError(() => {}),
   ],
-  ['transcripts', 'transcripts', 'onTranscriptError', (p) => p.transcripts.onTranscriptError(() => {})],
   ['transcripts', 'transcripts', 'onSpeechDetected', (p) => p.transcripts.onSpeechDetected(() => {})],
   [
     'transcripts',
     'transcripts',
-    'onChunkDropWarning',
-    (p) => p.transcripts.onChunkDropWarning(() => {}),
+    'onTranscriptChunkLoss',
+    (p) => p.transcripts.onTranscriptChunkLoss(() => {}),
   ],
   [
     'transcripts',
@@ -1751,24 +1744,10 @@ test('Tauri adapter: all listener ports subscribe to the right event and unwrap 
         false,
       ],
       [
-        'transcripts.onTranscriptionComplete',
-        (p, cb) => p.transcripts.onTranscriptionComplete(cb),
-        'transcription-complete',
-        { ignored: true },
-        true,
-      ],
-      [
         'transcripts.onTranscriptionError',
         (p, cb) => p.transcripts.onTranscriptionError(cb),
         'transcription-error',
         { error: 'e', userMessage: 'u', actionable: true, phase: 'active' },
-        false,
-      ],
-      [
-        'transcripts.onTranscriptError',
-        (p, cb) => p.transcripts.onTranscriptError(cb),
-        'transcript-error',
-        'raw error',
         false,
       ],
       [
@@ -1779,10 +1758,10 @@ test('Tauri adapter: all listener ports subscribe to the right event and unwrap 
         true,
       ],
       [
-        'transcripts.onChunkDropWarning',
-        (p, cb) => p.transcripts.onChunkDropWarning(cb),
-        'chunk-drop-warning',
-        'warning text',
+        'transcripts.onTranscriptChunkLoss',
+        (p, cb) => p.transcripts.onTranscriptChunkLoss(cb),
+        'transcript-chunk-loss-detected',
+        { chunks_queued: 5, chunks_completed: 4, chunks_lost: 1, message: 'lost' },
         false,
       ],
       [

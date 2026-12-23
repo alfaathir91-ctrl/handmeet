@@ -2,6 +2,8 @@
 
 import React, { useEffect } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { toast } from 'sonner';
+import { getPlatform } from '@/platform';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
 
 /**
@@ -56,6 +58,31 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
       }
     };
   }, [handleRecordingStop]);
+
+  // Mounted globally so the warning shows for tray stops from any page
+  useEffect(() => {
+    let cancelled = false;
+    let unlistenFn: (() => void) | undefined;
+
+    getPlatform()
+      .then(platform => platform.transcripts.onTranscriptChunkLoss(({ chunks_lost }) => {
+        if (cancelled) return;
+        toast.warning('Some of the transcript may be missing', {
+          description: `${chunks_lost} audio segment(s) were not transcribed.`,
+          duration: 10000,
+        });
+      }))
+      .then(unlisten => {
+        if (cancelled) unlisten();
+        else unlistenFn = unlisten;
+      })
+      .catch(error => console.error('[RecordingPostProcessing] Failed to listen for transcript chunk loss:', error));
+
+    return () => {
+      cancelled = true;
+      unlistenFn?.();
+    };
+  }, []);
 
   return <>{children}</>;
 }

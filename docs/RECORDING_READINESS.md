@@ -128,7 +128,7 @@ Temuan utama audit:
 | `RecordingState` frontend kehilangan 2 field | `recording_commands.rs:1400-1408` vs `recordingService.ts:13-19`, `platform/types.ts:115-121`, `RecordingStateContext.tsx:30-40` | Durasi pause tidak tersedia UI |
 | `recording-shutdown-progress` payload lebih kaya dari tipe frontend | Rust vs `RecordingStateContext` `{ stage: string }` | Informasi progress hilang |
 
-Semua ini harus diputuskan sebelum migrasi: mana yang diperbaiki, mana yang memang legacy.
+Keputusan untuk drift ini ada di `docs/ENVIRONMENT_REGRESSION_BASELINE.md` §4.4. Tabel di atas mencatat kondisi sebelum keputusan diterapkan.
 
 ---
 

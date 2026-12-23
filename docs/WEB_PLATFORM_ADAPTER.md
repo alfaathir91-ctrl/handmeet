@@ -75,7 +75,7 @@ DTO bersama ada di `src/types/platform.ts`; detail per-command ada di `docs/WEB_
 |---|---|---|
 | `RecordingPort` | `start`, `pause`, `resume`, `stop`, `getState` | skeleton (belum wired; Fase 2B) |
 | `MeetingsPort` | `list`, `get`, `saveTranscript`, `getTranscriptsPage`, `listTemplates`, `openMeetingFolder` | Tauri aktif; web melempar error bertipe |
-| `TranscriptsPort` | `getHistory`, `getStatus`, `onTranscriptUpdate`, `onTranscriptionComplete`, `onTranscriptionError`, `onTranscriptError`, `onSpeechDetected`, `onChunkDropWarning` | Tauri aktif; web melempar error bertipe |
+| `TranscriptsPort` | `getHistory`, `getStatus`, `onTranscriptUpdate`, `onTranscriptionError`, `onSpeechDetected`, `onTranscriptChunkLoss` | Tauri aktif; web melempar error bertipe |
 | `ModelsPort` | `whisper.*` (13), `parakeet.*` (13), `builtinAi.*` (8), `ollama.*` (3 invoke + 3 event), 4 daftar model provider, 7 event unduhan | Tauri aktif; web melempar error bertipe |
 | `SettingsPort` | `getTranscriptConfig`, `saveTranscriptConfig`, `getModelConfig`, `saveModelConfig`, `getApiKey`, `getTranscriptApiKey`, `getRecordingPreferences`, `getCustomOpenAIConfig`, `saveCustomOpenAIConfig`, `testCustomOpenAIConnection`, `getAutoGenerateSetting`, `onModelConfigUpdated`, `emitModelConfigUpdated` | Tauri aktif; web melempar error bertipe |
 | `SystemPort` | `kind`, `isDesktop`, `openExternalUrl`, `openFolder`, `openSystemSettings`, `getDatabaseDirectory`, `getDefaultRecordingsFolderPath`, `getOsPlatform`, `getAppVersion`, `doodleSync`, `toggleConsole`, `showConsole`, `hideConsole` | Tauri: semua command; web: `openExternalUrl`, `getOsPlatform` (user agent), `getAppVersion` (env/fallback); sisanya error bertipe |
@@ -148,7 +148,7 @@ interface TauriBridge {
 // TauriEvent<T> = Event<T> dari @tauri-apps/api/event: { event: string; id: number; payload: T }
 ```
 
-Perbaikan **H-1**: `TauriBridge.listen` meneruskan `Event<T>` utuh (`{ event, id, payload }`) ke handler, persis seperti `@tauri-apps/api/event`. Tidak ada pembukaan payload di bridge. Pembukaan `event.payload` dilakukan satu kali di port (`subscribe<T>` di `createTauriPlatform`) agar callback domain menerima payload yang sama seperti kode lama; listener tanpa payload (`onTranscriptionComplete`, `onSpeechDetected`) memanggil callback tanpa argumen.
+Perbaikan **H-1**: `TauriBridge.listen` meneruskan `Event<T>` utuh (`{ event, id, payload }`) ke handler, persis seperti `@tauri-apps/api/event`. Tidak ada pembukaan payload di bridge. Pembukaan `event.payload` dilakukan satu kali di port (`subscribe<T>` di `createTauriPlatform`) agar callback domain menerima payload yang sama seperti kode lama; listener tanpa payload (`onSpeechDetected`) memanggil callback tanpa argumen.
 
 `createTauriBridge()` membungkus `invoke`/`listen`/`emit` Tauri; `createTauriPlatform(bridge = createTauriBridge())` memetakan port ke command/event yang sama dengan sebelum migrasi. Error dari Tauri diteruskan apa adanya.
 
@@ -198,7 +198,7 @@ Cakupan `platform-contract.test.mjs`:
 - Import audio: 4 invoke + 3 listener Tauri dipetakan persis; di web, picker file + validasi File API berjalan (path berupa token opaque `web-file:<n>`), sedangkan `startImport`/`cancelImport`/event menolak dengan error bertipe sampai backend web tersedia.
 - Storage: pass-through `plugin-store` di Tauri (nama file, opsi load, get/set/has/save) dan localStorage di web (defaults, `has`, `autoSave`, `save`, cache per nama store, JSON rusak, localStorage tidak tersedia → fallback memori dengan `persistent: false`, error tulis diteruskan).
 - `convertFileSrc` sinkron: memakai `__TAURI_INTERNALS__.convertFileSrc` bila ada, identity di web/SSR.
-- Tauri adapter: seluruh method invoke (command, argumen termasuk `null`/`undefined`), seluruh 17 listener (nama event, unwrap `payload` referensi sama, callback tanpa argumen untuk `onTranscriptionComplete`/`onSpeechDetected`, unlisten menonaktifkan langganan), emit `model-config-updated`, error propagation, dan stub `recording` yang tidak memanggil Tauri.
+- Tauri adapter: seluruh method invoke (command, argumen termasuk `null`/`undefined`), seluruh 15 listener (nama event, unwrap `payload` referensi sama, callback tanpa argumen untuk `onSpeechDetected`, unlisten menonaktifkan langganan), emit `model-config-updated`, error propagation, dan stub `recording` yang tidak memanggil Tauri.
 
 `tests/platform/runtime.test.ts` dan `tests/platform/tauri.test.ts` sudah diperbarui/ditambahkan untuk Bun, tetapi **belum dijalankan** karena Bun tidak tersedia. `pnpm lint` juga belum dapat dijalankan karena ESLint tidak terpasang. `pnpm build` melakukan type-check termasuk file test (lulus).
 
@@ -209,7 +209,7 @@ Cakupan `platform-contract.test.mjs`:
 - **Smoke test desktop belum dilakukan**: Rust/MSVC/CMake/sidecar tidak tersedia di environment ini, jadi build Tauri dan pengujian runtime native tidak dapat dijalankan. Kontrak diverifikasi lewat test Node dengan fake bridge dan type-check build.
 - **Sisa 40 file masih mengimpor `@tauri-apps/*` langsung** (termasuk recording, ConfigContext, Sidebar/index, lib/analytics, device/permission). Karena itu bundel web saat ini masih dapat memuat modul Tauri dari file yang belum dimigrasikan; aturan "hanya `platform/tauri.ts`" baru berlaku untuk 29 file scope. Ini ditutup di Fase 2B.
 - `getPlatform()` async menambah satu microtask sebelum invoke/listen pertama di effect. Ini tidak mengubah urutan efek secara material, tetapi belum diuji di Tauri runtime.
-- Preservasi yang dicatat: `saveModelConfig` mempertahankan field `undefined` (diserialisasi Tauri sama seperti literal lama), `getModelConfig` memanggil `api_get_model_config` tanpa argumen (Rust menerima `_auth_token: Option<String>`), `onTranscriptionComplete`/`onSpeechDetected` tidak meneruskan payload.
+- Preservasi yang dicatat: `saveModelConfig` mempertahankan field `undefined` (diserialisasi Tauri sama seperti literal lama), `getModelConfig` memanggil `api_get_model_config` tanpa argumen (Rust menerima `_auth_token: Option<String>`), `onSpeechDetected` tidak meneruskan payload.
 - Perubahan kecil yang disengaja (memperbaiki race/leak, bukan fitur baru):
   - Listener async di `TranscriptView`, `WhisperModelManager`, `ParakeetModelManager`, `BuiltInModelManager`, `OllamaDownloadContext`, `DownloadProgressToast`, `useModalState`, `SummaryModelSettings`, dan `useModelConfiguration` memakai flag `cancelled`/`disposed`; listener yang baru selesai didaftarkan setelah unmount langsung di-unlisten. Pada setup berurutan (`WhisperModelManager`, `OllamaDownloadContext`), listener yang sudah terdaftar sebelumnya juga di-unlisten saat setup berhenti lebih awal.
   - `useModalState` sebelumnya mengembalikan cleanup dari `async` function ke `useEffect` (tidak pernah dipanggil React); sekarang cleanup sinkron yang memanggil unlisten.

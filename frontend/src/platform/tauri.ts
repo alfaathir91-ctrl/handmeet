@@ -46,6 +46,7 @@ import type {
   SystemPort,
   TranscriptConfig,
   TranscriptsPort,
+  TranscriptChunkLoss,
   TranscriptionErrorPayload,
   TranscriptionStatus,
   WhisperModelInfo,
@@ -190,16 +191,12 @@ export function createTauriPlatform(
     getStatus: () => bridge.invoke<TranscriptionStatus>('get_transcription_status'),
     onTranscriptUpdate: (callback: (update: TranscriptUpdate) => void) =>
       subscribe<TranscriptUpdate>('transcript-update', callback),
-    onTranscriptionComplete: (callback: () => void) =>
-      bridge.listen('transcription-complete', () => callback()),
     onTranscriptionError: (callback: (error: TranscriptionErrorPayload) => void) =>
       subscribe<TranscriptionErrorPayload>('transcription-error', callback),
-    onTranscriptError: (callback: (error: string) => void) =>
-      subscribe<string>('transcript-error', callback),
     onSpeechDetected: (callback: () => void) =>
       bridge.listen('speech-detected', () => callback()),
-    onChunkDropWarning: (callback: (warning: string) => void) =>
-      subscribe<string>('chunk-drop-warning', callback),
+    onTranscriptChunkLoss: (callback: (loss: TranscriptChunkLoss) => void) =>
+      subscribe<TranscriptChunkLoss>('transcript-chunk-loss-detected', callback),
     startRetranscription: ({
       meetingId,
       meetingFolderPath,

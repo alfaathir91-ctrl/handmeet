@@ -124,11 +124,9 @@ DTO bersama ditempatkan di `src/types/platform.ts` (leaf module) agar `platform/
 | `getHistory()` | `get_transcript_history` | → `Transcript[]` |
 | `getStatus()` | `get_transcription_status` | → `TranscriptionStatus` |
 | `onTranscriptUpdate(cb)` | listen `transcript-update` | `event.payload` → `TranscriptUpdate` |
-| `onTranscriptionComplete(cb)` | listen `transcription-complete` | `cb()` tanpa argumen |
 | `onTranscriptionError(cb)` | listen `transcription-error` | `event.payload` → `TranscriptionErrorPayload` |
-| `onTranscriptError(cb)` | listen `transcript-error` | `event.payload` → `string` |
 | `onSpeechDetected(cb)` | listen `speech-detected` | `cb()` (payload tidak dipakai) |
-| `onChunkDropWarning(cb)` | listen `chunk-drop-warning` | `event.payload` → `string` |
+| `onTranscriptChunkLoss(cb)` | listen `transcript-chunk-loss-detected` | `event.payload` → `TranscriptChunkLoss` |
 
 `transcriptService.onModelDownloadComplete` / `onParakeetModelDownloadComplete` memakai `models.onWhisperDownloadComplete` / `models.onParakeetDownloadComplete` lalu mengekstrak `payload.modelName`, persis seperti sebelumnya.
 
