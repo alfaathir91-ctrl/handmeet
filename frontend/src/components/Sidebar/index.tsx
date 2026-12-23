@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { ChevronDown, ChevronRight, File, Settings, ChevronLeftCircle, ChevronRightCircle, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
@@ -56,6 +56,7 @@ const Sidebar: React.FC = () => {
     searchResults,
     isSearching,
     meetings,
+    refetchMeetings,
     setMeetings,
     serverAddress
   } = useSidebar();
@@ -64,7 +65,7 @@ const Sidebar: React.FC = () => {
   const { isRecording } = useRecordingState();
   const { openImportDialog } = useImportDialog();
   const { betaFeatures } = useConfig();
-  const { recording: canRecord, audioImport: canImport } = useCapabilities();
+  const { recording: canRecord, audioImport: canImport, localServer } = useCapabilities();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['meetings']));
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showModelSettings, setShowModelSettings] = useState(false);
@@ -81,13 +82,15 @@ const Sidebar: React.FC = () => {
   });
   const [settingsSaveSuccess, setSettingsSaveSuccess] = useState<boolean | null>(null);
 
-  // State for edit modal
+  // State for the title modal. Open without a meetingId means a new meeting.
   const [editModalState, setEditModalState] = useState<{ isOpen: boolean; meetingId: string | null; currentTitle: string }>({
     isOpen: false,
     meetingId: null,
     currentTitle: ''
   });
   const [editingTitle, setEditingTitle] = useState<string>('');
+  const isCreatingRef = useRef(false);
+  const isNewMeeting = editModalState.meetingId === null;
 
   // Ensure 'meetings' folder is always expanded
   useEffect(() => {
@@ -387,15 +390,42 @@ const Sidebar: React.FC = () => {
     setEditingTitle(currentTitle);
   };
 
+  const handleNewMeeting = () => {
+    setEditModalState({ isOpen: true, meetingId: null, currentTitle: '' });
+    setEditingTitle('');
+  };
+
   const handleEditConfirm = async () => {
     const newTitle = editingTitle.trim();
     const meetingId = editModalState.meetingId;
 
-    if (!meetingId) return;
-
     // Prevent empty titles
     if (!newTitle) {
       toast.error("Meeting title cannot be empty");
+      return;
+    }
+
+    if (!meetingId) {
+      if (isCreatingRef.current) return;
+      isCreatingRef.current = true;
+      try {
+        const platform = await getPlatform();
+        const { meeting_id } = await platform.meetings.saveTranscript({
+          meetingTitle: newTitle,
+          transcripts: [],
+          folderPath: null,
+        });
+        handleEditCancel();
+        await refetchMeetings();
+        router.push(`/meeting-details?id=${meeting_id}`);
+      } catch (error) {
+        console.error('Failed to create meeting:', error);
+        toast.error("Failed to create meeting", {
+          description: error instanceof Error ? error.message : String(error)
+        });
+      } finally {
+        isCreatingRef.current = false;
+      }
       return;
     }
 
@@ -502,6 +532,23 @@ const Sidebar: React.FC = () => {
               </TooltipTrigger>
               <TooltipContent side="right">
                 <p>{isRecording ? "Recording in progress..." : "Start Recording"}</p>
+              </TooltipContent>
+            </Tooltip>
+          )}
+
+          {localServer && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={handleNewMeeting}
+                  className="p-2 rounded-lg transition-colors duration-150 hover:bg-blue-100 bg-blue-50"
+                  aria-label="New meeting"
+                >
+                  <Plus className="w-5 h-5 text-blue-600" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <p>New meeting</p>
               </TooltipContent>
             </Tooltip>
           )}
@@ -810,6 +857,16 @@ const Sidebar: React.FC = () => {
               </button>
             )}
 
+            {localServer && (
+              <button
+                onClick={handleNewMeeting}
+                className="w-full flex items-center justify-center px-3 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-sm"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                <span>New meeting</span>
+              </button>
+            )}
+
             {canImport && betaFeatures.importAndRetranscribe && (
               <button
                 onClick={() => openImportDialog()}
@@ -849,10 +906,10 @@ const Sidebar: React.FC = () => {
       }}>
         <DialogContent className="sm:max-w-[425px]">
           <VisuallyHidden>
-            <DialogTitle>Edit Meeting Title</DialogTitle>
+            <DialogTitle>{isNewMeeting ? 'New meeting' : 'Edit Meeting Title'}</DialogTitle>
           </VisuallyHidden>
           <div className="py-4">
-            <h3 className="text-lg font-semibold mb-4">Edit Meeting Title</h3>
+            <h3 className="text-lg font-semibold mb-4">{isNewMeeting ? 'New meeting' : 'Edit Meeting Title'}</h3>
             <div className="space-y-4">
               <div>
                 <label htmlFor="meeting-title" className="block text-sm font-medium text-gray-700 mb-2">
@@ -888,7 +945,7 @@ const Sidebar: React.FC = () => {
               onClick={handleEditConfirm}
               className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors"
             >
-              Save
+              {isNewMeeting ? 'Create' : 'Save'}
             </button>
           </DialogFooter>
         </DialogContent>

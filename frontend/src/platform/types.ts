@@ -59,6 +59,7 @@ import type {
   SaveTranscriptConfigRequest,
   SaveTranscriptRequest,
   SaveTranscriptResponse,
+  ServerStatus,
   StartImportRequest,
   StartRetranscriptionRequest,
   SummaryGenerationCompletedEvent,
@@ -358,6 +359,8 @@ export interface SystemPort {
   getDefaultRecordingsFolderPath(): Promise<string>;
   getOsPlatform(): Promise<OsPlatform>;
   getAppVersion(): Promise<string>;
+  /** What the local server still needs. Web only: the desktop app has no such server. */
+  getServerStatus(): Promise<ServerStatus>;
   doodleSync(): Promise<string | null>;
   toggleConsole(): Promise<unknown>;
   showConsole(): Promise<unknown>;

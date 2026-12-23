@@ -363,6 +363,32 @@ export interface GroqModel {
 }
 
 // ---------------------------------------------------------------------------
+// Local server status (web only)
+// ---------------------------------------------------------------------------
+
+export interface ServerStatus {
+  whisper: {
+    state: 'ready' | 'loading' | 'not_running';
+    port: number;
+    /** Downloaded model files, such as `ggml-small.bin`. */
+    models: string[];
+    models_dir: string;
+  };
+  ollama: {
+    state: 'ready' | 'no_model' | 'not_running' | 'not_installed';
+    /** Models on this computer. Ollama cloud models are left out. */
+    models: string[];
+  };
+  disk: {
+    state: 'ready' | 'low' | 'full';
+    free_bytes: number;
+    minimum_bytes: number;
+    recommended_bytes: number;
+    data_dir: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
 // System / audio
 // ---------------------------------------------------------------------------
 

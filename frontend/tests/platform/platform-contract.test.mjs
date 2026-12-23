@@ -980,7 +980,14 @@ const webPortCases = [
 // Nothing emits these events in a browser, so subscribing succeeds and never fires.
 const isSubscription = ([, , method]) => /^on[A-Z]/.test(method);
 const webSubscriptionCases = webPortCases.filter(isSubscription);
-const webUnimplementedCases = webPortCases.filter((entry) => !isSubscription(entry));
+// Backed by the local server; covered by the HTTP contract tests below.
+const webServerMethods = new Set([
+  'list', 'get', 'saveTranscript', 'getTranscriptsPage', 'deleteMeeting', 'saveMeetingTitle',
+  'searchTranscripts', 'getMetadata',
+]);
+const webUnimplementedCases = webPortCases.filter(
+  (entry) => !isSubscription(entry) && !(entry[1] === 'meetings' && webServerMethods.has(entry[2]))
+);
 
 test('web adapter: every event subscription resolves to a no-op unlisten', async () => {
   const harness = createHarness();
@@ -1018,6 +1025,74 @@ test('web adapter: every unimplemented port method rejects with PlatformNotImple
       (error) => assertPlatformError(error, port, method),
       `${label} rejects with typed error (${port}.${method})`
     );
+  }
+});
+
+async function withFetch(respond, fn) {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, method: init.method, body: init.body && JSON.parse(init.body), headers: init.headers });
+    return respond();
+  };
+  try {
+    await fn(calls);
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+test('web adapter: each server-backed method makes one exact same-origin request', async () => {
+  const platform = createHarness().loadPlatform().createWebPlatform();
+  const transcripts = [{ id: 't', text: 'hi', timestamp: '10:00', audio_start_time: 1 }];
+  const cases = [
+    [() => platform.meetings.list(), 'GET', '/api/meetings'],
+    [() => platform.meetings.get('m-1'), 'GET', '/api/meetings/m-1'],
+    [() => platform.meetings.get('../a b'), 'GET', '/api/meetings/..%2Fa%20b'],
+    [() => platform.meetings.getMetadata('m-1'), 'GET', '/api/meetings/m-1/metadata'],
+    [() => platform.meetings.getTranscriptsPage('m-1', 100, 200), 'GET', '/api/meetings/m-1/transcripts?limit=100&offset=200'],
+    // The folder path is dropped: the server owns file locations
+    [() => platform.meetings.saveTranscript({ meetingTitle: 'M', transcripts, folderPath: 'C:\\x' }), 'POST', '/api/meetings', { title: 'M', transcripts }],
+    [() => platform.meetings.searchTranscripts('budget'), 'POST', '/api/meetings/search', { query: 'budget' }],
+    [() => platform.system.getServerStatus(), 'GET', '/api/status'],
+  ];
+  const result = { tag: 'server-result' };
+  for (const [call, method, url, body] of cases) {
+    await withFetch(() => Response.json(result), async (calls) => {
+      assert.deepStrictEqual(await call(), result);
+      const headers = body && { 'Content-Type': 'application/json' };
+      assert.deepStrictEqual(calls, [{ url, method, body, headers }]);
+    });
+  }
+
+  for (const [call, method, url, body] of [
+    [() => platform.meetings.deleteMeeting('m-1'), 'DELETE', '/api/meetings/m-1'],
+    [() => platform.meetings.saveMeetingTitle('m-1', 'New'), 'PUT', '/api/meetings/m-1/title', { title: 'New' }],
+  ]) {
+    await withFetch(() => new Response(null, { status: 204 }), async (calls) => {
+      assert.equal(await call(), undefined);
+      assert.deepStrictEqual([calls[0].url, calls[0].method, calls[0].body], [url, method, body]);
+    });
+  }
+});
+
+test('web adapter: server failures become readable errors', async () => {
+  const platform = createHarness().loadPlatform().createWebPlatform();
+  const cases = [
+    [() => Response.json({ detail: 'Meeting not found: m-1' }, { status: 404 }), 404, /^Meeting not found: m-1$/],
+    [() => Response.json({ detail: [{ msg: 'x' }] }, { status: 422 }), 422, /could not handle this request \(422\)/],
+    [() => new Response('<html></html>', { status: 200 }), 200, /could not handle this request/],
+    [() => { throw new TypeError('Failed to fetch'); }, null, /server is not running/],
+  ];
+  for (const [respond, status, message] of cases) {
+    await withFetch(respond, async () => {
+      await assert.rejects(platform.meetings.get('m-1'), (error) => {
+        assert.equal(error.name, 'ServerError');
+        assert.equal(error.status, status);
+        assert.match(error.message, message);
+        return true;
+      });
+    });
   }
 });
 
@@ -2329,11 +2404,12 @@ test('Tauri adapter: errors propagate unchanged and unimplemented recording reje
       ['resume', () => platform.recording.resume()],
       ['stop', () => platform.recording.stop('/tmp/out.wav')],
       ['getState', () => platform.recording.getState()],
+      ['getServerStatus', () => platform.system.getServerStatus(), 'system'],
     ];
-    for (const [method, call] of recordingCases) {
+    for (const [method, call, port = 'recording'] of recordingCases) {
       await assert.rejects(call, (error) => {
         assert.equal(error?.name, 'PlatformNotImplementedError');
-        assert.equal(error?.port, 'recording');
+        assert.equal(error?.port, port);
         assert.equal(error?.method, method);
         return true;
       });

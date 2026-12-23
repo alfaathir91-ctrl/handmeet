@@ -2,8 +2,9 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import Analytics from '@/lib/analytics';
-import { getPlatform } from '@/platform';
+import { detectRuntime, getPlatform } from '@/platform';
 import type { TranscriptSearchResult } from '@/types/platform';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import type { SummaryProcessResponse } from '@/types';
@@ -118,7 +119,15 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
         Analytics.trackBackendConnection(true);
       } catch (error) {
         console.error('Error fetching meetings:', error);
-        setMeetings([]);
+        if (detectRuntime() === 'web') {
+          // Keep the current list: an unreachable server must not look like lost meetings.
+          toast.error('Could not load meetings', {
+            id: 'meetings-load-error',
+            description: error instanceof Error ? error.message : String(error),
+          });
+        } else {
+          setMeetings([]);
+        }
         Analytics.trackBackendConnection(false, error instanceof Error ? error.message : 'Unknown error');
       }
     }

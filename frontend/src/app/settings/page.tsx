@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { ArrowLeft, Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical } from 'lucide-react';
+import { ArrowLeft, Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical, Activity } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { getPlatform } from '@/platform';
 import type { PlatformCapabilities } from '@/platform/capabilities';
@@ -11,6 +11,7 @@ import { RecordingSettings } from '@/components/RecordingSettings';
 import { PreferenceSettings } from '@/components/PreferenceSettings';
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 import { BetaSettings } from '@/components/BetaSettings';
+import { StatusSettings } from '@/components/StatusSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -23,6 +24,7 @@ const TABS: {
   icon: typeof Settings2;
   requires?: keyof PlatformCapabilities;
 }[] = [
+  { value: 'status', label: 'Status', icon: Activity, requires: 'localServer' },
   { value: 'general', label: 'General', icon: Settings2, requires: 'nativeIntegration' },
   { value: 'recording', label: 'Recordings', icon: Mic, requires: 'recording' },
   { value: 'Transcriptionmodels', label: 'Transcription', icon: DatabaseIcon, requires: 'modelManagement' },
@@ -126,6 +128,9 @@ export default function SettingsPage() {
               />
             </TabsList>
 
+            <TabsContent value="status" className="mt-6">
+              <StatusSettings />
+            </TabsContent>
             <TabsContent value="general">
               <PreferenceSettings />
             </TabsContent>

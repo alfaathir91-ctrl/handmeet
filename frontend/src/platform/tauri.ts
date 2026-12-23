@@ -462,6 +462,9 @@ export function createTauriPlatform(
       const { getVersion } = await import('@tauri-apps/api/app');
       return getVersion();
     },
+    getServerStatus: async () => {
+      throw new PlatformNotImplementedError('system', 'getServerStatus');
+    },
     doodleSync: () => bridge.invoke<string | null>('doodle_sync'),
     toggleConsole: () => bridge.invoke<unknown>('toggle_console'),
     showConsole: () => bridge.invoke<unknown>('show_console'),

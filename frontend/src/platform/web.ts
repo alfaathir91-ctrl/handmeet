@@ -1,7 +1,8 @@
-import type { SummaryProcessResponse } from '@/types';
+import type { MeetingMetadata, SummaryProcessResponse } from '@/types';
 import { AUDIO_EXTENSIONS, isAudioExtension } from '@/constants/audioFormats';
 
 import { PlatformNotImplementedError } from './errors';
+import { serverRequest } from './server';
 import type {
   AnalyticsPort,
   AudioDevice,
@@ -56,6 +57,7 @@ import type {
   SaveTranscriptConfigRequest,
   SaveTranscriptRequest,
   SaveTranscriptResponse,
+  ServerStatus,
   SettingsPort,
   StartImportRequest,
   StartRetranscriptionRequest,
@@ -90,10 +92,11 @@ const noopUnlisten: UnlistenFn = () => {};
 /**
  * Browser adapter.
  *
- * Recording, HandMeet API persistence and native integrations are wired in
- * later phases. Implemented today: `system.openExternalUrl`,
+ * Meetings are stored by the local server (see `server/README.md`). Also
+ * implemented: `system.getServerStatus`, `system.openExternalUrl`,
  * `system.getOsPlatform`, `system.getAppVersion`, preference storage and the
- * import file picker/validation. Event subscriptions resolve without ever
+ * import file picker/validation. Recording, transcription and summaries are
+ * wired in later phases. Event subscriptions resolve without ever
  * firing. Everything else rejects with a typed `PlatformNotImplementedError`.
  */
 export function createWebPlatform(): Platform {
@@ -130,23 +133,22 @@ export function createWebPlatform(): Platform {
     },
   };
 
+  const meetingPath = (meetingId: string) => `/api/meetings/${encodeURIComponent(meetingId)}`;
+
   const meetings: MeetingsPort = {
-    async list(): Promise<Meeting[]> {
-      notImplemented('meetings', 'list');
-    },
-    async get(_meetingId: string): Promise<Meeting> {
-      notImplemented('meetings', 'get');
-    },
-    async saveTranscript(_request: SaveTranscriptRequest): Promise<SaveTranscriptResponse> {
-      notImplemented('meetings', 'saveTranscript');
-    },
-    async getTranscriptsPage(
-      _meetingId: string,
-      _limit: number,
-      _offset: number
-    ): Promise<PaginatedTranscriptsResponse> {
-      notImplemented('meetings', 'getTranscriptsPage');
-    },
+    list: () => serverRequest<Meeting[]>('GET', '/api/meetings'),
+    get: (meetingId: string) => serverRequest<Meeting>('GET', meetingPath(meetingId)),
+    // No folderPath: only the server decides where a meeting's files live.
+    saveTranscript: ({ meetingTitle, transcripts }: SaveTranscriptRequest) =>
+      serverRequest<SaveTranscriptResponse>('POST', '/api/meetings', {
+        title: meetingTitle,
+        transcripts,
+      }),
+    getTranscriptsPage: (meetingId: string, limit: number, offset: number) =>
+      serverRequest<PaginatedTranscriptsResponse>(
+        'GET',
+        `${meetingPath(meetingId)}/transcripts?limit=${limit}&offset=${offset}`
+      ),
     async listTemplates(): Promise<MeetingTemplate[]> {
       notImplemented('meetings', 'listTemplates');
     },
@@ -159,21 +161,16 @@ export function createWebPlatform(): Platform {
     async saveSummary(_meetingId: string, _summary: unknown): Promise<unknown> {
       notImplemented('meetings', 'saveSummary');
     },
-    async deleteMeeting(_meetingId: string): Promise<void> {
-      notImplemented('meetings', 'deleteMeeting');
-    },
-    async saveMeetingTitle(_meetingId: string, _title: string): Promise<void> {
-      notImplemented('meetings', 'saveMeetingTitle');
-    },
-    async searchTranscripts(_query: string): Promise<TranscriptSearchResult[]> {
-      notImplemented('meetings', 'searchTranscripts');
-    },
+    deleteMeeting: (meetingId: string) => serverRequest<void>('DELETE', meetingPath(meetingId)),
+    saveMeetingTitle: (meetingId: string, title: string) =>
+      serverRequest<void>('PUT', `${meetingPath(meetingId)}/title`, { title }),
+    searchTranscripts: (query: string) =>
+      serverRequest<TranscriptSearchResult[]>('POST', '/api/meetings/search', { query }),
     async getSummary(_meetingId: string): Promise<SummaryProcessResponse> {
       notImplemented('meetings', 'getSummary');
     },
-    async getMetadata(): Promise<never> {
-      return notImplemented('meetings', 'getMetadata');
-    },
+    getMetadata: (meetingId: string) =>
+      serverRequest<MeetingMetadata>('GET', `${meetingPath(meetingId)}/metadata`),
     async processTranscript(): Promise<never> {
       return notImplemented('meetings', 'processTranscript');
     },
@@ -546,6 +543,7 @@ export function createWebPlatform(): Platform {
     async getAppVersion(): Promise<string> {
       return process.env.NEXT_PUBLIC_APP_VERSION ?? '0.5.1';
     },
+    getServerStatus: () => serverRequest<ServerStatus>('GET', '/api/status'),
     async doodleSync(): Promise<string | null> {
       notImplemented('system', 'doodleSync');
     },

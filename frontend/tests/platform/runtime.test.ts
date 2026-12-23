@@ -91,7 +91,7 @@ describe('web platform', () => {
     const platform = createWebPlatform();
 
     await expectNotImplemented(platform.recording.start(), 'recording', 'start');
-    await expectNotImplemented(platform.meetings.list(), 'meetings', 'list');
+    await expectNotImplemented(platform.meetings.listTemplates(), 'meetings', 'listTemplates');
     await expectNotImplemented(platform.transcripts.getHistory(), 'transcripts', 'getHistory');
     await expectNotImplemented(
       platform.models.ollama.pullModel('qwen', null),

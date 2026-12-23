@@ -13,6 +13,8 @@ export interface PlatformCapabilities {
   modelManagement: boolean;
   /** Native folders, notifications, permissions, updates and analytics consent. */
   nativeIntegration: boolean;
+  /** Backed by the local HandMeet server, whose setup the user can check. Web only. */
+  localServer: boolean;
 }
 
 const DESKTOP: PlatformCapabilities = Object.freeze({
@@ -20,6 +22,7 @@ const DESKTOP: PlatformCapabilities = Object.freeze({
   audioImport: true,
   modelManagement: true,
   nativeIntegration: true,
+  localServer: false,
 });
 
 /** Each flag turns on when the matching web phase ships a real implementation. */
@@ -28,6 +31,7 @@ const WEB: PlatformCapabilities = Object.freeze({
   audioImport: false,
   modelManagement: false,
   nativeIntegration: false,
+  localServer: true,
 });
 
 export function capabilitiesFor(kind: RuntimeKind): PlatformCapabilities {
