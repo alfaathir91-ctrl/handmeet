@@ -35,8 +35,9 @@ mock.module('@tauri-apps/api/event', () => ({
   },
 }));
 const toastError = mock((..._args: any[]) => {});
+const toastDismiss = mock((..._args: any[]) => {});
 mock.module('sonner', () => ({
-  toast: { error: toastError, info: () => {}, success: () => {}, warning: () => {}, dismiss: () => {} },
+  toast: { error: toastError, info: () => {}, success: () => {}, warning: () => {}, dismiss: toastDismiss },
 }));
 
 const { resetPlatformForTesting } = await import('../../src/platform');
@@ -58,6 +59,7 @@ beforeEach(() => {
   captureDead = false;
   handlers.clear();
   toastError.mockClear();
+  toastDismiss.mockClear();
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }),
@@ -165,4 +167,23 @@ test('capture that dies mid-recording warns once, but not during a stop', async 
   await act(async () => { state.setStatus(RecordingStatus.RECORDING); });
   await wait(1800);
   expect(warnings()).toBe(1);
+});
+
+test('a stop clears the dead capture warning and the next recording can warn again', async () => {
+  const warnings = () => toastError.mock.calls.filter(([title]) => title === 'Audio capture has stopped').length;
+  const wait = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
+
+  await mount();
+  await act(async () => { deliver('recording-started', {}); });
+  captureDead = true;
+  await wait(1300);
+  expect(warnings()).toBe(1);
+
+  toastDismiss.mockClear();
+  await act(async () => { deliver('recording-stopped', { message: 'stopped' }); });
+  expect(toastDismiss).toHaveBeenCalledWith('capture-stopped');
+
+  await act(async () => { deliver('recording-started', {}); });
+  await wait(1300);
+  expect(warnings()).toBe(2);
 });

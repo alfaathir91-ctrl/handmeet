@@ -112,6 +112,13 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     }
   };
 
+  // Polling can end before a poll clears the warning, so clear it explicitly
+  // when a session starts or stops.
+  const resetCaptureCheck = () => {
+    if (deadCapturePollsRef.current >= 2) toast.dismiss(CAPTURE_STOPPED_TOAST_ID);
+    deadCapturePollsRef.current = 0;
+  };
+
   // NEW: Status setter with logging
   const setStatus = useCallback((status: RecordingStatus, message?: string) => {
     console.log(`[RecordingState] Status: ${state.status} → ${status}`, message || '');
@@ -190,6 +197,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
             isActive: true,
             status: RecordingStatus.RECORDING,  // NEW: Set status to RECORDING
           }));
+          resetCaptureCheck();
           startPolling();
         });
         unsubscribers.push(unlistenStarted);
@@ -238,6 +246,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
             };
           });
           stopPolling();
+          resetCaptureCheck();
         });
         unsubscribers.push(unlistenStopped);
 
