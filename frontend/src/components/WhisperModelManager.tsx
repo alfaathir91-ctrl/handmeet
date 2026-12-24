@@ -486,7 +486,7 @@ export function ModelManager({
     };
 
     const basicModelNames = ["small", "medium-q5_0", "large-v3-q5_0", "large-v3-turbo", "large-v3"];
-    if (basicModelNames.includes(modelName)) {
+    if (!isShortList && basicModelNames.includes(modelName)) {
       return modelNameMapping[modelName] || modelName;
     }
     return `Whisper ${modelName}`;
@@ -542,6 +542,7 @@ export function ModelManager({
               isCancelling={cancellingModels.has(model.name)}
               displayName={getDisplayName(model.name)}
               tagline={isShortList ? model.description : undefined}
+              problem={isShortList ? describeProblem(model.status) : undefined}
             />
           );
         })}
@@ -582,7 +583,7 @@ export function ModelManager({
       )}
 
       {/* Helper text */}
-      {selectedModel && (
+      {selectedModel && (!isShortList || models.some(m => m.name === selectedModel && m.status === 'Available')) && (
         <motion.div
           initial={{ opacity: 0, y: -5 }}
           animate={{ opacity: 1, y: 0 }}
@@ -607,7 +608,16 @@ interface ModelCardProps {
   isDownloading: boolean;
   isCancelling: boolean;
   displayName: string;
+  /** Replaces the built-in tagline and the compression badge. */
   tagline?: string;
+  problem?: string;
+}
+
+function describeProblem(status: ModelStatus): string | undefined {
+  if (typeof status !== 'object') return undefined;
+  if ('Error' in status) return status.Error;
+  if ('Corrupted' in status) return 'This file is damaged. Delete it or download it again.';
+  return undefined;
 }
 
 function ModelCard({
@@ -621,7 +631,8 @@ function ModelCard({
   isDownloading,
   isCancelling,
   displayName,
-  tagline
+  tagline,
+  problem
 }: ModelCardProps) {
   const [isHovered, setIsHovered] = useState(false);
 
@@ -680,7 +691,7 @@ function ModelCard({
                   ✓
                 </motion.span>
               )}
-              {isQuantizedModel(model.name) && (
+              {!tagline && isQuantizedModel(model.name) && (
                 <span className={`px-2 py-0.5 rounded-full text-xs ${getModelPerformanceBadge(model.name).color === 'green'
                   ? 'bg-green-100 text-green-700'
                   : getModelPerformanceBadge(model.name).color === 'orange'
@@ -788,6 +799,8 @@ function ModelCard({
             )}
           </div>
         </div>
+
+        {problem && <p role="alert" className="ml-9 text-sm text-red-700">{problem}</p>}
 
         {/* Full-width Download Progress Bar - PROMINENT */}
         {downloadProgress !== null && (

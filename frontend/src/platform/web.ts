@@ -810,7 +810,8 @@ export function createWebPlatform(): Platform {
     }
     return {
       path,
-      filename: file.name,
+      // Without the extension, as on desktop: it becomes the meeting title.
+      filename: file.name.replace(/\.[^.]+$/, ''),
       duration_seconds: await readAudioDuration(file),
       size_bytes: file.size,
       format: extension.toUpperCase(),

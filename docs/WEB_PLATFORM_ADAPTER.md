@@ -291,3 +291,14 @@ Catatan penting sebelum batch berikutnya:
 - Layar status memeriksa Whisper, Ollama, model, mikrofon, dan disk, masing-masing dengan cara memperbaikinya. Method barunya `system.getServerStatus`; mikrofon diperiksa di browser (`lib/microphone-status.ts`).
 - Jika server mati, sidebar web mempertahankan daftar terakhir dan menampilkan pesan. Perilaku desktop tidak berubah.
 - Tombol **Generate Summary** masih tampil di web, tetapi baru berfungsi pada Fase 6.
+
+---
+
+## 14. Fase 5: transkripsi lokal, impor audio, dan pengelola model
+
+- Transkripsi di web memakai whisper.cpp yang dijalankan server. Model dipilih dan diunduh di **Settings > Transcription**. Rincian mesin dan daftar API ada di `server/README.md`.
+- `platform/web-transcription.ts` menanyai server setiap detik selama ada unduhan atau transkripsi, lalu mengubah jawabannya menjadi event yang sama dengan desktop. Pekerjaan yang selesai sebelum halaman dibuka tidak dilaporkan ulang.
+- Capability baru `transcriptionModels` menampilkan tab Transcription. `modelManagement` tetap `false` di web dan kini hanya mengatur model ringkasan (Fase 6). `audioImport` menjadi `true` di web, sehingga impor audio dan retranskripsi tampil.
+- Di web hanya ada Whisper. `models.parakeet.getAvailableModels` mengembalikan daftar kosong.
+- Tanpa model, dialog impor dan retranskripsi menampilkan tombol ke daftar model. Tautan `/settings?tab=<nama tab>` membuka tab tertentu.
+- Daftar model web untuk Qwen dan Gemma belum ada. `server/handmeet_server/downloads.py` dan `ModelManager` disiapkan agar dapat dipakai ulang.

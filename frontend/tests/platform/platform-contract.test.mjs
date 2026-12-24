@@ -2688,7 +2688,7 @@ test('Import (web): picker validates the file, returns an opaque path, and only 
     for (const listener of listeners.change || []) listener();
     const info = await selecting;
 
-    assert.equal(info.filename, 'meeting.mp3');
+    assert.equal(info.filename, 'meeting');
     assert.equal(info.size_bytes, 1234);
     assert.equal(info.format, 'MP3');
     assert.equal(info.duration_seconds, 0);
