@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, LoaderIcon, RefreshCw, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getMicrophoneStatus, requestMicrophone, type MicrophoneStatus } from '@/lib/microphone-status';
@@ -15,8 +16,6 @@ const LEVELS = {
   problem: { icon: XCircle, color: 'text-red-600', label: 'Not ready' },
 };
 
-const RELEASES_URL = 'https://github.com/ggml-org/whisper.cpp/releases';
-const WHISPER_MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin';
 const OLLAMA_URL = 'https://ollama.com/download';
 
 const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -57,35 +56,26 @@ function ExternalLink({ href, children }: { href: string; children: React.ReactN
   );
 }
 
-function WhisperRows({ whisper }: { whisper: ServerStatus['whisper'] }) {
-  const model = whisper.models[0] ?? 'ggml-small.bin';
+function TranscriptionRows({ whisper }: { whisper: ServerStatus['whisper'] }) {
+  const chooseModel = (
+    <p>
+      <Link href="/settings?tab=Transcriptionmodels" className="text-blue-600 underline">Choose a model</Link>{' '}
+      and download it.
+    </p>
+  );
   return (
     <>
-      {whisper.state === 'ready' && (
-        <StatusRow name="Whisper (transcription)" level="ok" summary="Running." />
-      )}
-      {whisper.state === 'loading' && (
-        <StatusRow name="Whisper (transcription)" level="warning" summary="Starting. This can take a minute." />
-      )}
-      {whisper.state === 'not_running' && (
-        <StatusRow name="Whisper (transcription)" level="problem" summary="Not running.">
-          <p>
-            Download the Windows version (x64) from the <ExternalLink href={RELEASES_URL}>Whisper releases page</ExternalLink>,
-            unzip it, open a terminal in that folder and run:
-          </p>
-          <Command>{`.\\whisper-server.exe -m "${whisper.models_dir}\\${model}" --host 127.0.0.1 --port ${whisper.port}`}</Command>
-          <p>HandMeet Web starts using Whisper in a later update.</p>
+      {whisper.engine_installed ? (
+        <StatusRow name="Whisper (transcription)" level="ok" summary="Installed." />
+      ) : (
+        <StatusRow name="Whisper (transcription)" level="problem" summary="Not installed. It comes with the first model.">
+          {chooseModel}
         </StatusRow>
       )}
       {whisper.models.length > 0 ? (
-        <StatusRow name="Whisper model" level="ok" summary={whisper.models.join(', ')} />
+        <StatusRow name="Transcription model" level="ok" summary={whisper.models.join(', ')} />
       ) : (
-        <StatusRow name="Whisper model" level="problem" summary="No model file found.">
-          <p>
-            Download <ExternalLink href={WHISPER_MODEL_URL}>ggml-small.bin</ExternalLink> (466 MB) and save it in this folder:
-          </p>
-          <Command>{whisper.models_dir}</Command>
-        </StatusRow>
+        <StatusRow name="Transcription model" level="problem" summary="No model yet.">{chooseModel}</StatusRow>
       )}
     </>
   );
@@ -235,7 +225,7 @@ export function StatusSettings() {
         {server && (
           <>
             <StatusRow name="HandMeet server" level="ok" summary="Running." />
-            <WhisperRows whisper={server.whisper} />
+            <TranscriptionRows whisper={server.whisper} />
             <OllamaRows ollama={server.ollama} />
           </>
         )}

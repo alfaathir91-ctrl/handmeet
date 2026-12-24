@@ -95,6 +95,12 @@ jobs:
         working-directory: server
         run: python -m pytest
 
+      - name: Transcribe speech with the real Whisper
+        working-directory: server
+        env:
+          HANDMEET_REAL_ENGINE: '1'
+        run: python -m pytest tests/test_real_engine.py
+
   desktop:
     name: Desktop build and Rust tests
     needs: frontend

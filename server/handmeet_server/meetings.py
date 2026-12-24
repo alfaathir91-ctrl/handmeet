@@ -1,12 +1,16 @@
 """Meeting storage. Response shapes match the desktop commands in src-tauri/src/api/api.rs."""
 
+import shutil
+import sqlite3
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from .config import Config
 from .database import Database
 
 router = APIRouter(prefix="/api/meetings")
@@ -42,7 +46,7 @@ def _database(request: Request) -> Database:
     return request.app.state.database
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -56,6 +60,41 @@ def _segment(row: Any) -> dict[str, Any]:
         if row[key] is not None:
             segment[key] = row[key]
     return segment
+
+
+def save_meeting(
+    db: sqlite3.Connection, meeting_id: str, title: str, audio_file: str | None = None
+) -> None:
+    created = now()
+    db.execute(
+        "INSERT INTO meetings (id, title, created_at, updated_at, audio_file) VALUES (?, ?, ?, ?, ?)",
+        (meeting_id, title, created, created, audio_file),
+    )
+
+
+def save_transcripts(db: sqlite3.Connection, meeting_id: str, segments: list[dict[str, Any]]) -> None:
+    db.executemany(
+        "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time,"
+        " audio_end_time, duration)"
+        " VALUES (:id, :meeting_id, :text, :timestamp, :audio_start_time, :audio_end_time, :duration)",
+        [
+            {**segment, "id": f"transcript-{uuid.uuid4()}", "meeting_id": meeting_id}
+            for segment in segments
+        ],
+    )
+
+
+def _describe(request: Request, meeting: sqlite3.Row) -> dict[str, Any]:
+    details = dict(meeting)
+    # The page offers to transcribe again only for meetings with a folder, as on desktop.
+    if details.pop("audio_file"):
+        details["folder_path"] = str(_recordings_dir(request) / meeting["id"])
+    return details
+
+
+def _recordings_dir(request: Request) -> Path:
+    config: Config = request.app.state.config
+    return config.recordings_dir
 
 
 def _match_context(transcript: str, query: str) -> str:
@@ -75,28 +114,9 @@ def list_meetings(request: Request) -> list[dict[str, Any]]:
 @router.post("", status_code=201)
 def create_meeting(request: Request, body: CreateMeeting) -> dict[str, str]:
     meeting_id = f"meeting-{uuid.uuid4()}"
-    now = _now()
     with _database(request).transaction() as db:
-        db.execute(
-            "INSERT INTO meetings (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (meeting_id, body.title, now, now),
-        )
-        db.executemany(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time,"
-            " audio_end_time, duration) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    f"transcript-{uuid.uuid4()}",
-                    meeting_id,
-                    segment.text,
-                    segment.timestamp,
-                    segment.audio_start_time,
-                    segment.audio_end_time,
-                    segment.duration,
-                )
-                for segment in body.transcripts
-            ],
-        )
+        save_meeting(db, meeting_id, body.title)
+        save_transcripts(db, meeting_id, [segment.model_dump() for segment in body.transcripts])
     return {"meeting_id": meeting_id}
 
 
@@ -137,7 +157,7 @@ def get_meeting(request: Request, meeting_id: str) -> dict[str, Any]:
             "SELECT * FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time, rowid",
             (meeting_id,),
         )
-        return {**dict(meeting), "transcripts": [_segment(row) for row in rows]}
+        return {**_describe(request, meeting), "transcripts": [_segment(row) for row in rows]}
 
 
 @router.get("/{meeting_id}/metadata")
@@ -146,7 +166,7 @@ def get_metadata(request: Request, meeting_id: str) -> dict[str, Any]:
         meeting = db.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
     if meeting is None:
         raise _not_found(meeting_id)
-    return dict(meeting)
+    return _describe(request, meeting)
 
 
 @router.get("/{meeting_id}/transcripts")
@@ -177,7 +197,7 @@ def rename_meeting(request: Request, meeting_id: str, body: RenameMeeting) -> No
     with _database(request).transaction() as db:
         updated = db.execute(
             "UPDATE meetings SET title = ?, updated_at = ? WHERE id = ?",
-            (body.title, _now(), meeting_id),
+            (body.title, now(), meeting_id),
         )
         if updated.rowcount == 0:
             raise _not_found(meeting_id)
@@ -185,7 +205,20 @@ def rename_meeting(request: Request, meeting_id: str, body: RenameMeeting) -> No
 
 @router.delete("/{meeting_id}", status_code=204)
 def delete_meeting(request: Request, meeting_id: str) -> None:
+    if request.app.state.jobs.is_using_meeting(meeting_id):
+        raise HTTPException(409, "This meeting is being transcribed. Wait or cancel it first.")
     with _database(request).transaction() as db:
+        meeting = db.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
         # Transcripts go with it through ON DELETE CASCADE.
         if db.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,)).rowcount == 0:
             raise _not_found(meeting_id)
+        if meeting["audio_file"]:
+            try:
+                shutil.rmtree(_recordings_dir(request) / meeting["id"])
+            except FileNotFoundError:
+                pass
+            except OSError:
+                # This also undoes the deletion above.
+                raise HTTPException(
+                    409, "The audio file is in use. Close the program that uses it, then try again."
+                ) from None

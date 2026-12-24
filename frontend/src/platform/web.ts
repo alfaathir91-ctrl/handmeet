@@ -3,6 +3,7 @@ import { AUDIO_EXTENSIONS, isAudioExtension } from '@/constants/audioFormats';
 
 import { PlatformNotImplementedError } from './errors';
 import { serverRequest } from './server';
+import { createWebModels, createWebTranscription } from './web-transcription';
 import type {
   AnalyticsPort,
   AudioDevice,
@@ -21,10 +22,7 @@ import type {
   DatabasePort,
   GroqModel,
   HomebrewDatabaseInfo,
-  ImportError,
   ImportPort,
-  ImportProgress,
-  ImportResult,
   MeetingsPort,
   Meeting,
   MeetingSummaryLanguagePreference,
@@ -50,10 +48,6 @@ import type {
   PrivacyPane,
   RecordingPreferences,
   RecordingPort,
-  RetranscriptionError,
-  RetranscriptionProgress,
-  RetranscriptionResult,
-  RetranscriptionStarted,
   SaveModelConfigRequest,
   SaveTranscriptConfigRequest,
   SaveTranscriptRequest,
@@ -61,7 +55,6 @@ import type {
   ServerStatus,
   SettingsPort,
   StartImportRequest,
-  StartRetranscriptionRequest,
   StoragePort,
   StoreHandle,
   SystemFolder,
@@ -76,7 +69,6 @@ import type {
   TranscriptionStatus,
   TranscriptUpdate,
   UnlistenFn,
-  WhisperModelInfo,
   WhisperModelsPort,
 } from './types';
 
@@ -85,22 +77,26 @@ function notImplemented(port: string, method: string): never {
 }
 
 /**
- * No browser event source exists yet, so a subscription has nothing to release.
- * The local server (Phase 3 onward) replaces these with real events.
+ * For events that nothing sends on web yet, so there is nothing to release.
  */
 const noopUnlisten: UnlistenFn = () => {};
+
+const TRANSCRIPTION_SETTINGS = '/api/settings/transcription';
 
 /**
  * Browser adapter.
  *
- * Meetings are stored by the local server (see `server/README.md`). Also
- * implemented: `system.getServerStatus`, `system.openExternalUrl`,
- * `system.getOsPlatform`, `system.getAppVersion`, preference storage and the
- * import file picker/validation. Recording, transcription and summaries are
- * wired in later phases. Event subscriptions resolve without ever
- * firing. Everything else rejects with a typed `PlatformNotImplementedError`.
+ * The local server (see `server/README.md`) stores meetings, manages the
+ * transcription models and transcribes audio files. Also implemented:
+ * `system.getServerStatus`, `system.openExternalUrl`, `system.getOsPlatform`,
+ * `system.getAppVersion` and preference storage. Recording and summaries are
+ * wired in later phases: their event subscriptions resolve without ever firing,
+ * and their methods reject with a typed `PlatformNotImplementedError`.
  */
 export function createWebPlatform(): Platform {
+  const whisperModels = createWebModels();
+  const transcription = createWebTranscription();
+
   const recording: RecordingPort = {
     async start() {
       notImplemented('recording', 'start');
@@ -219,38 +215,16 @@ export function createWebPlatform(): Platform {
     ): Promise<UnlistenFn> {
       return noopUnlisten;
     },
-    async startRetranscription(
-      _request: StartRetranscriptionRequest
-    ): Promise<RetranscriptionStarted> {
-      notImplemented('transcripts', 'startRetranscription');
-    },
-    async cancelRetranscription(): Promise<void> {
-      notImplemented('transcripts', 'cancelRetranscription');
-    },
-    async onRetranscriptionProgress(
-      _callback: (progress: RetranscriptionProgress) => void
-    ): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
-    async onRetranscriptionComplete(
-      _callback: (result: RetranscriptionResult) => void
-    ): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
-    async onRetranscriptionError(
-      _callback: (error: RetranscriptionError) => void
-    ): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
+    startRetranscription: transcription.startRetranscription,
+    cancelRetranscription: transcription.cancel,
+    onRetranscriptionProgress: transcription.onRetranscriptionProgress,
+    onRetranscriptionComplete: transcription.onRetranscriptionComplete,
+    onRetranscriptionError: transcription.onRetranscriptionError,
   };
 
   const whisper: WhisperModelsPort = {
-    async init(): Promise<void> {
-      notImplemented('models.whisper', 'init');
-    },
-    async getAvailableModels(): Promise<WhisperModelInfo[]> {
-      notImplemented('models.whisper', 'getAvailableModels');
-    },
+    async init(): Promise<void> {},
+    getAvailableModels: whisperModels.list,
     async loadModel(_modelName: string): Promise<void> {
       notImplemented('models.whisper', 'loadModel');
     },
@@ -266,14 +240,14 @@ export function createWebPlatform(): Platform {
     async getModelsDirectory(): Promise<string> {
       notImplemented('models.whisper', 'getModelsDirectory');
     },
-    async downloadModel(_modelName: string): Promise<void> {
-      notImplemented('models.whisper', 'downloadModel');
+    downloadModel: whisperModels.download,
+    async cancelDownload(modelName: string): Promise<CancelDownloadOutcome> {
+      await whisperModels.cancelDownload(modelName);
+      return 'cancelled';
     },
-    async cancelDownload(_modelName: string): Promise<CancelDownloadOutcome> {
-      notImplemented('models.whisper', 'cancelDownload');
-    },
-    async deleteCorruptedModel(_modelName: string): Promise<string> {
-      notImplemented('models.whisper', 'deleteCorruptedModel');
+    async deleteCorruptedModel(modelName: string): Promise<string> {
+      await whisperModels.remove(modelName);
+      return modelName;
     },
     async hasAvailableModels(): Promise<boolean> {
       notImplemented('models.whisper', 'hasAvailableModels');
@@ -290,8 +264,9 @@ export function createWebPlatform(): Platform {
     async init(): Promise<void> {
       notImplemented('models.parakeet', 'init');
     },
+    // Not part of the web version, so there is never one to choose.
     async getAvailableModels(): Promise<ParakeetModelInfo[]> {
-      notImplemented('models.parakeet', 'getAvailableModels');
+      return [];
     },
     async loadModel(_modelName: string): Promise<void> {
       notImplemented('models.parakeet', 'loadModel');
@@ -405,21 +380,9 @@ export function createWebPlatform(): Platform {
     async getGroqModels(_apiKey: string): Promise<GroqModel[]> {
       notImplemented('models', 'getGroqModels');
     },
-    async onWhisperDownloadProgress(
-      _callback: (event: ModelDownloadProgressEvent) => void
-    ): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
-    async onWhisperDownloadComplete(
-      _callback: (event: ModelDownloadCompletePayload) => void
-    ): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
-    async onWhisperDownloadError(
-      _callback: (event: ModelDownloadErrorEvent) => void
-    ): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
+    onWhisperDownloadProgress: whisperModels.onProgress,
+    onWhisperDownloadComplete: whisperModels.onComplete,
+    onWhisperDownloadError: whisperModels.onError,
     async onParakeetDownloadProgress(
       _callback: (event: ParakeetDownloadProgressEvent) => void
     ): Promise<UnlistenFn> {
@@ -444,10 +407,12 @@ export function createWebPlatform(): Platform {
 
   const settings: SettingsPort = {
     async getTranscriptConfig(): Promise<TranscriptConfig> {
-      notImplemented('settings', 'getTranscriptConfig');
+      const { model } = await serverRequest<{ model: string }>('GET', TRANSCRIPTION_SETTINGS);
+      return { provider: 'localWhisper', model, apiKey: null };
     },
-    async saveTranscriptConfig(_config: SaveTranscriptConfigRequest): Promise<void> {
-      notImplemented('settings', 'saveTranscriptConfig');
+    async saveTranscriptConfig({ provider, model }: SaveTranscriptConfigRequest): Promise<void> {
+      if (provider !== 'localWhisper') notImplemented('settings', `saveTranscriptConfig (${provider})`);
+      await serverRequest('PUT', TRANSCRIPTION_SETTINGS, { model });
     },
     async getModelConfig(): Promise<ModelConfig> {
       notImplemented('settings', 'getModelConfig');
@@ -911,21 +876,15 @@ export function createWebPlatform(): Platform {
       }
       return describePickedFile(file, path);
     },
-    async startImport(_request: StartImportRequest): Promise<void> {
-      notImplemented('import', 'startImport');
+    async startImport(request: StartImportRequest): Promise<void> {
+      const file = pickedFiles.get(request.sourcePath);
+      if (!file) throw new Error('Choose the audio file again.');
+      await transcription.startImport(request, file);
     },
-    async cancelImport(): Promise<void> {
-      notImplemented('import', 'cancelImport');
-    },
-    async onImportProgress(_callback: (progress: ImportProgress) => void): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
-    async onImportComplete(_callback: (result: ImportResult) => void): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
-    async onImportError(_callback: (error: ImportError) => void): Promise<UnlistenFn> {
-      return noopUnlisten;
-    },
+    cancelImport: transcription.cancel,
+    onImportProgress: transcription.onImportProgress,
+    onImportComplete: transcription.onImportComplete,
+    onImportError: transcription.onImportError,
   };
 
   return {

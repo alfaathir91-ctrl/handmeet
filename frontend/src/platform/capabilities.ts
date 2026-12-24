@@ -9,7 +9,9 @@ export interface PlatformCapabilities {
   recording: boolean;
   /** Import audio files and re-transcribe saved meetings. */
   audioImport: boolean;
-  /** Download and manage local models, and choose AI providers. */
+  /** Choose, download and remove transcription models. */
+  transcriptionModels: boolean;
+  /** Choose the AI provider and model for summaries. */
   modelManagement: boolean;
   /** Native folders, notifications, permissions, updates and analytics consent. */
   nativeIntegration: boolean;
@@ -20,6 +22,7 @@ export interface PlatformCapabilities {
 const DESKTOP: PlatformCapabilities = Object.freeze({
   recording: true,
   audioImport: true,
+  transcriptionModels: true,
   modelManagement: true,
   nativeIntegration: true,
   localServer: false,
@@ -28,7 +31,8 @@ const DESKTOP: PlatformCapabilities = Object.freeze({
 /** Each flag turns on when the matching web phase ships a real implementation. */
 const WEB: PlatformCapabilities = Object.freeze({
   recording: false,
-  audioImport: false,
+  audioImport: true,
+  transcriptionModels: true,
   modelManagement: false,
   nativeIntegration: false,
   localServer: true,

@@ -15,11 +15,10 @@ def config(tmp_path):
     (static_dir / "settings.html").write_text("settings page")
     (static_dir / "404.html").write_text("missing page")
     (static_dir / "app.js").write_text("1")
-    # Port 9 has no listener, so tests never depend on a real Whisper or Ollama.
+    # Port 9 has no listener, so tests never depend on a real Ollama.
     return Config(
         data_dir=tmp_path / "data",
         static_dir=static_dir,
-        whisper_port=9,
         ollama_port=9,
         max_body_bytes=10_000,
     )

@@ -40,32 +40,10 @@ def fake_service():
 def test_endpoint_reports_every_part(client, config, monkeypatch):
     monkeypatch.setattr(status, "ollama_installed", lambda: False)
     body = client.get("/api/status").json()
-    assert body["whisper"]["state"] == "not_running"
-    assert body["whisper"]["models"] == []
+    assert body["whisper"] == {"engine_installed": False, "models": []}
     assert body["ollama"] == {"state": "not_installed", "models": []}
     assert body["disk"]["data_dir"] == str(config.data_dir)
     assert body["disk"]["free_bytes"] > 0
-
-
-@pytest.mark.parametrize(
-    ("code", "body", "state"),
-    [
-        (200, {"status": "ok"}, "ready"),
-        (503, {"status": "loading model"}, "loading"),
-        (200, b"<html>some other program</html>", "not_running"),
-        (200, ["unexpected"], "not_running"),
-    ],
-)
-def test_whisper_states(config, fake_service, code, body, state):
-    config = dataclasses.replace(config, whisper_port=fake_service(code, body))
-    assert status.whisper_status(config)["state"] == state
-
-
-def test_whisper_model_files_are_listed(config):
-    config.whisper_models_dir.mkdir(parents=True)
-    for name in ("ggml-small.bin", "ggml-base.bin", "notes.txt"):
-        (config.whisper_models_dir / name).touch()
-    assert status.whisper_status(config)["models"] == ["ggml-base.bin", "ggml-small.bin"]
 
 
 def test_ollama_states(config, fake_service, monkeypatch):

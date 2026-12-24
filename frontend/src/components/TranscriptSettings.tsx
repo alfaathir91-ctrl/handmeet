@@ -7,6 +7,8 @@ import { Label } from './ui/label';
 import { Eye, EyeOff, Lock, Unlock } from 'lucide-react';
 import { ModelManager } from './WhisperModelManager';
 import { ParakeetModelManager } from './ParakeetModelManager';
+import { useCapabilities } from '@/hooks/useCapabilities';
+import type { ServerStatus } from '@/types/platform';
 
 
 export interface TranscriptModelProps {
@@ -21,12 +23,43 @@ export interface TranscriptSettingsProps {
     onModelSelect?: () => void;
 }
 
+function WebModelsIntro() {
+    const [disk, setDisk] = useState<ServerStatus['disk'] | null>(null);
+    useEffect(() => {
+        let cancelled = false;
+        getPlatform()
+            .then((platform) => platform.system.getServerStatus())
+            .then((status) => { if (!cancelled) setDisk(status.disk); })
+            // The model list below already explains a server that does not answer
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
+    return (
+        <div className="mt-6 text-sm text-gray-600">
+            <h3 className="text-lg font-semibold text-gray-900">Transcription model</h3>
+            <p className="mt-1">
+                Choose a model, download it once, then use it without internet. The first download also gets the
+                programs that read audio (110 MB).
+            </p>
+            {disk && (
+                <p className="mt-1">
+                    {(disk.free_bytes / 1024 ** 3).toFixed(1)} GB free on this disk. HandMeet always
+                    leaves {(disk.minimum_bytes / 1024 ** 3).toFixed(0)} GB free.
+                </p>
+            )}
+        </div>
+    );
+}
+
 export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelConfig, onModelSelect }: TranscriptSettingsProps) {
     const [apiKey, setApiKey] = useState<string | null>(transcriptModelConfig.apiKey || null);
     const [showApiKey, setShowApiKey] = useState<boolean>(false);
     const [isApiKeyLocked, setIsApiKeyLocked] = useState<boolean>(true);
     const [isLockButtonVibrating, setIsLockButtonVibrating] = useState<boolean>(false);
-    const [uiProvider, setUiProvider] = useState<TranscriptModelProps['provider']>(transcriptModelConfig.provider);
+    const [chosenProvider, setUiProvider] = useState<TranscriptModelProps['provider']>(transcriptModelConfig.provider);
+    // The web version only transcribes with Whisper
+    const { localServer } = useCapabilities();
+    const uiProvider = localServer ? 'localWhisper' : chosenProvider;
 
     // Sync uiProvider when backend config changes (e.g., after model selection or initial load)
     useEffect(() => {
@@ -103,7 +136,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                     <h3 className="text-lg font-semibold text-gray-900">Transcript Settings</h3>
                 </div> */}
                 <div className="space-y-4 pb-6">
-                    <div>
+                    {localServer ? <WebModelsIntro /> : <div>
                         <Label className="block text-sm font-medium text-gray-700 mb-1">
                             Transcript Model
                         </Label>
@@ -151,7 +184,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                             )}
 
                         </div>
-                    </div>
+                    </div>}
 
                     {uiProvider === 'localWhisper' && (
                         <div className="mt-6">

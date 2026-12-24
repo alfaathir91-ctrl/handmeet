@@ -14,20 +14,34 @@ export class ServerError extends Error {
   }
 }
 
-export async function serverRequest<T>(
+export function serverRequest<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown
 ): Promise<T> {
+  return send<T>(path, {
+    method,
+    ...(body !== undefined && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  });
+}
+
+/** Streams a file from disk, so its size does not matter for memory. */
+export function serverUpload<T>(path: string, file: Blob, signal: AbortSignal): Promise<T> {
+  return send<T>(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+    signal,
+  });
+}
+
+async function send<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
-      method,
-      ...(body !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-    });
+    response = await fetch(path, init);
   } catch {
     throw new ServerError('The HandMeet server is not running. Start it, then try again.', null);
   }

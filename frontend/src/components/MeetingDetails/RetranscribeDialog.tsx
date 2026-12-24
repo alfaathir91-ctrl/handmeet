@@ -27,6 +27,8 @@ import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
+import { useCapabilities } from '@/hooks/useCapabilities';
+import { NoTranscriptionModel } from '../NoTranscriptionModel';
 import Analytics from '@/lib/analytics';
 
 interface RetranscribeDialogProps {
@@ -59,6 +61,9 @@ export function RetranscribeDialog({
     fetchModels,
     resetSelection,
   } = useTranscriptionModels(transcriptModelConfig);
+
+  const { localServer } = useCapabilities();
+  const needsModel = localServer && !loadingModels && availableModels.length === 0;
 
   // Stable refs for callbacks to avoid listener re-registration
   const onCompleteRef = useRef(onComplete);
@@ -292,6 +297,10 @@ export function RetranscribeDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          {needsModel && !isProcessing && !error && (
+            <NoTranscriptionModel onLeave={() => onOpenChange(false)} />
+          )}
+
           {!isProcessing && !error && (
             !isParakeetModel ? (
               <div className="space-y-3">
@@ -388,7 +397,7 @@ export function RetranscribeDialog({
               <Button
                 onClick={handleStartRetranscription}
                 className="bg-blue-600 hover:bg-blue-700"
-                disabled={!meetingFolderPath}
+                disabled={!meetingFolderPath || needsModel}
               >
                 <RefreshCw className="h-4 w-4 mr-2" />
                 Start Retranscription

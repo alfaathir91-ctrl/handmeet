@@ -37,6 +37,8 @@ import { useRouter } from 'next/navigation';
 import { useSidebar } from '../Sidebar/SidebarProvider';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
+import { useCapabilities } from '@/hooks/useCapabilities';
+import { NoTranscriptionModel } from '../NoTranscriptionModel';
 
 
 interface ImportAudioDialogProps {
@@ -83,6 +85,7 @@ export function ImportAudioDialog({
   // Do NOT initialize from the `open` prop: if the component mounts with open=true
   // (e.g. drag-drop path), we still need the initialization effect to run.
   const prevOpenRef = useRef(false);
+  const { localServer } = useCapabilities();
 
   // Use centralized model fetching hook
   const {
@@ -93,6 +96,8 @@ export function ImportAudioDialog({
     fetchModels,
     resetSelection,
   } = useTranscriptionModels(transcriptModelConfig);
+
+  const needsModel = localServer && !loadingModels && availableModels.length === 0;
 
   const handleImportComplete = useCallback((result: ImportResult) => {
     toast.success(`Import complete! ${result.segments_count} segments created.`);
@@ -138,7 +143,8 @@ export function ImportAudioDialog({
       setTitle('');
       setTitleModifiedByUser(false);
       setSelectedLang(selectedLanguage || 'auto');
-      setShowAdvanced(false);
+      // On web this is the only place to choose the language
+      setShowAdvanced(localServer);
 
       // Validate preselected file if provided
       if (preselectedFile) {
@@ -152,7 +158,7 @@ export function ImportAudioDialog({
       // Fetch available models using centralized hook
       fetchModels();
     }
-  }, [open, preselectedFile, selectedLanguage, transcriptModelConfig, reset, resetSelection, validateFile, fetchModels]);
+  }, [open, preselectedFile, selectedLanguage, transcriptModelConfig, reset, resetSelection, validateFile, fetchModels, localServer]);
 
   // Update title when fileInfo changes
   useEffect(() => {
@@ -265,6 +271,10 @@ export function ImportAudioDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          {needsModel && !isProcessing && !error && (
+            <NoTranscriptionModel onLeave={() => onOpenChange(false)} />
+          )}
+
           {/* File selection / info */}
           {!isProcessing && !error && (
             <>
@@ -445,7 +455,7 @@ export function ImportAudioDialog({
               <Button
                 onClick={handleStartImport}
                 className="bg-blue-600 hover:bg-blue-700"
-                disabled={!fileInfo}
+                disabled={!fileInfo || needsModel}
               >
                 <Upload className="h-4 w-4 mr-2" />
                 Import

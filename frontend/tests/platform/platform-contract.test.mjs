@@ -980,17 +980,24 @@ const webPortCases = [
 // Nothing emits these events in a browser, so subscribing succeeds and never fires.
 const isSubscription = ([, , method]) => /^on[A-Z]/.test(method);
 const webSubscriptionCases = webPortCases.filter(isSubscription);
-// Implemented on web; covered by their own tests below.
-const webMeetingMethods = new Set([
-  'list', 'get', 'saveTranscript', 'getTranscriptsPage', 'deleteMeeting', 'saveMeetingTitle',
-  'searchTranscripts', 'getMetadata', 'getSummaryLanguage', 'saveSummaryLanguage',
-  'getDetectedSummaryLanguage', 'saveDetectedSummaryLanguage',
-]);
+// Implemented on web; covered by their own tests below and in web-transcription.test.ts.
+const webImplemented = {
+  meetings: [
+    'list', 'get', 'saveTranscript', 'getTranscriptsPage', 'deleteMeeting', 'saveMeetingTitle',
+    'searchTranscripts', 'getMetadata', 'getSummaryLanguage', 'saveSummaryLanguage',
+    'getDetectedSummaryLanguage', 'saveDetectedSummaryLanguage',
+  ],
+  transcripts: ['startRetranscription', 'cancelRetranscription'],
+  'models.whisper': ['init', 'getAvailableModels', 'downloadModel', 'cancelDownload', 'deleteCorruptedModel'],
+  'models.parakeet': ['getAvailableModels'],
+  settings: ['getTranscriptConfig', 'saveTranscriptConfig'],
+  import: ['startImport', 'cancelImport'],
+};
 const webUnimplementedCases = webPortCases.filter(
-  (entry) => !isSubscription(entry) && !(entry[1] === 'meetings' && webMeetingMethods.has(entry[2]))
+  (entry) => !isSubscription(entry) && !webImplemented[entry[1]]?.includes(entry[2])
 );
 
-test('web adapter: every event subscription resolves to a no-op unlisten', async () => {
+test('web adapter: every event subscription resolves to an unlisten that can run twice', async () => {
   const harness = createHarness();
   const platform = harness.loadPlatform().createWebPlatform();
 
@@ -1056,6 +1063,7 @@ test('web adapter: each server-backed method makes one exact same-origin request
     [() => platform.meetings.saveTranscript({ meetingTitle: 'M', transcripts, folderPath: 'C:\\x' }), 'POST', '/api/meetings', { title: 'M', transcripts }],
     [() => platform.meetings.searchTranscripts('budget'), 'POST', '/api/meetings/search', { query: 'budget' }],
     [() => platform.system.getServerStatus(), 'GET', '/api/status'],
+    [() => platform.models.whisper.getAvailableModels(), 'GET', '/api/models/whisper'],
   ];
   const result = { tag: 'server-result' };
   for (const [call, method, url, body] of cases) {
@@ -1069,6 +1077,7 @@ test('web adapter: each server-backed method makes one exact same-origin request
   for (const [call, method, url, body] of [
     [() => platform.meetings.deleteMeeting('m-1'), 'DELETE', '/api/meetings/m-1'],
     [() => platform.meetings.saveMeetingTitle('m-1', 'New'), 'PUT', '/api/meetings/m-1/title', { title: 'New' }],
+    [() => platform.settings.saveTranscriptConfig({ provider: 'localWhisper', model: 'small', apiKey: null }), 'PUT', '/api/settings/transcription', { model: 'small' }],
   ]) {
     await withFetch(() => new Response(null, { status: 204 }), async (calls) => {
       assert.equal(await call(), undefined);
@@ -2641,7 +2650,7 @@ test('convertFileSrc: delegates to Tauri internals, identity on web and SSR', as
   );
 });
 
-test('Import (web): picker validates the file, returns an opaque path, and rejects unsupported actions', async () => {
+test('Import (web): picker validates the file, returns an opaque path, and only imports picked files', async () => {
   const harness = createHarness();
   const index = harness.loadPlatform();
   const platform = index.createWebPlatform();
@@ -2696,13 +2705,13 @@ test('Import (web): picker validates the file, returns an opaque path, and rejec
     await assert.rejects(
       () =>
         platform.audioImport.startImport({
-          sourcePath: info.path,
+          sourcePath: '/tmp/other.mp3',
           title: 'T',
           language: null,
           model: null,
           provider: null,
         }),
-      (error) => assertPlatformError(error, 'import', 'startImport')
+      /Choose the audio file again/
     );
 
     // Cancel resolves to null.

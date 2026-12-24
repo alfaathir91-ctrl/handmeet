@@ -12,6 +12,7 @@ import {
   getModelTagline,
   WhisperAPI
 } from '../lib/whisper';
+import { useCapabilities } from '@/hooks/useCapabilities';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 
 interface ModelManagerProps {
@@ -28,6 +29,8 @@ export function ModelManager({
   autoSave = false
 }: ModelManagerProps) {
   const [models, setModels] = useState<ModelInfo[]>([]);
+  // The web server offers a short list and describes each model itself
+  const { localServer: isShortList } = useCapabilities();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
@@ -511,16 +514,16 @@ export function ModelManager({
   }
 
   const basicModelNames = ["small", "medium-q5_0", "large-v3-q5_0", "large-v3-turbo", "large-v3"];
-  const basicModels = models.filter(m => basicModelNames.includes(m.name))
+  const basicModels = isShortList ? models : models.filter(m => basicModelNames.includes(m.name))
     .sort((a, b) => basicModelNames.indexOf(a.name) - basicModelNames.indexOf(b.name));
-  const advancedModels = models.filter(m => !basicModelNames.includes(m.name));
+  const advancedModels = isShortList ? [] : models.filter(m => !basicModelNames.includes(m.name));
 
   return (
     <div className={`space-y-3 ${className}`}>
       {/* Basic Models */}
       <div className="space-y-3">
         {basicModels.map((model) => {
-          const isRecommended = model.name === 'base';
+          const isRecommended = model.recommended ?? model.name === 'base';
           return (
             <ModelCard
               key={model.name}
@@ -538,6 +541,7 @@ export function ModelManager({
               isDownloading={downloadingModels.has(model.name)}
               isCancelling={cancellingModels.has(model.name)}
               displayName={getDisplayName(model.name)}
+              tagline={isShortList ? model.description : undefined}
             />
           );
         })}
@@ -603,6 +607,7 @@ interface ModelCardProps {
   isDownloading: boolean;
   isCancelling: boolean;
   displayName: string;
+  tagline?: string;
 }
 
 function ModelCard({
@@ -615,7 +620,8 @@ function ModelCard({
   onDelete,
   isDownloading,
   isCancelling,
-  displayName
+  displayName,
+  tagline
 }: ModelCardProps) {
   const [isHovered, setIsHovered] = useState(false);
 
@@ -664,7 +670,7 @@ function ModelCard({
               <span className="text-2xl">{getModelIcon(model.accuracy)}</span>
               <h3 className="font-semibold text-gray-900">{displayName}</h3>
               <span className="text-sm text-gray-500">•</span>
-              <span className="text-sm text-gray-500">{getModelTagline(model.name, model.speed, model.accuracy)}</span>
+              <span className="text-sm text-gray-500">{tagline ?? getModelTagline(model.name, model.speed, model.accuracy)}</span>
               {isSelected && isAvailable && (
                 <motion.span
                   initial={{ scale: 0 }}

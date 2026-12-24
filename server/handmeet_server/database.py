@@ -31,6 +31,11 @@ MIGRATIONS: list[list[str]] = [
         """,
         "CREATE INDEX idx_transcripts_meeting ON transcripts(meeting_id, audio_start_time)",
     ],
+    [
+        # The name of the file inside data/recordings/<meeting id>/
+        "ALTER TABLE meetings ADD COLUMN audio_file TEXT",
+        "CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)",
+    ],
 ]
 
 

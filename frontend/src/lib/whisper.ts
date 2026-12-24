@@ -7,6 +7,8 @@ export interface ModelInfo {
   speed: ProcessingSpeed;
   status: ModelStatus;
   description?: string;
+  /** Web only: the server marks the model to start with. */
+  recommended?: boolean;
 }
 
 export type ModelAccuracy = 'High' | 'Good' | 'Decent';

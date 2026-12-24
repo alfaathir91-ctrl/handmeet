@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical, Activity } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { getPlatform } from '@/platform';
 import type { PlatformCapabilities } from '@/platform/capabilities';
 import { motion } from 'framer-motion';
@@ -27,10 +27,23 @@ const TABS: {
   { value: 'status', label: 'Status', icon: Activity, requires: 'localServer' },
   { value: 'general', label: 'General', icon: Settings2, requires: 'nativeIntegration' },
   { value: 'recording', label: 'Recordings', icon: Mic, requires: 'recording' },
-  { value: 'Transcriptionmodels', label: 'Transcription', icon: DatabaseIcon, requires: 'modelManagement' },
+  { value: 'Transcriptionmodels', label: 'Transcription', icon: DatabaseIcon, requires: 'transcriptionModels' },
   { value: 'summaryModels', label: 'Summary', icon: SparkleIcon },
   { value: 'beta', label: 'Beta', icon: FlaskConical, requires: 'audioImport' }
 ];
+
+/** Opens the tab named in a link such as /settings?tab=status. */
+function TabFromLink({ onOpen }: { onOpen: (tab: string) => void }) {
+  const router = useRouter();
+  const tab = useSearchParams().get('tab');
+  useEffect(() => {
+    if (!tab) return;
+    onOpen(tab);
+    // So the same link works again after the user picks another tab
+    router.replace('/settings');
+  }, [tab, onOpen, router]);
+  return null;
+}
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -83,6 +96,9 @@ export default function SettingsPage() {
 
   return (
     <div className="h-screen bg-gray-50 flex flex-col">
+      <Suspense fallback={null}>
+        <TabFromLink onOpen={setActiveTab} />
+      </Suspense>
       {/* Fixed Header */}
       <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200">
         <div className="max-w-6xl mx-auto px-8 py-6">

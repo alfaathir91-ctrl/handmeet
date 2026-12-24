@@ -1,5 +1,6 @@
 import mimetypes
 import os
+import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -9,10 +10,16 @@ from fastapi.responses import JSONResponse
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
-from . import meetings, status
+from . import jobs, meetings, models, status, transcription
 from .config import Config
 from .database import Database
+from .downloads import Downloads
+from .engine import Engine
+from .jobs import Jobs
+from .models import ModelStore
 from .security import LocalOnlyMiddleware
+from .status import DISK_MINIMUM_BYTES
+from .transcription import Transcriber
 
 # Windows can map these to text/plain in the registry, and browsers then refuse to run them.
 mimetypes.add_type("text/javascript", ".js")
@@ -38,19 +45,33 @@ class NextStaticFiles(StaticFiles):
 
 def create_app(config: Config) -> FastAPI:
     database = Database(config)
+    engine = Engine(config)
+    downloads = Downloads(config.data_dir, DISK_MINIMUM_BYTES)
+    model_store = ModelStore(config, engine, downloads)
+    job_runner = Jobs()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         database.migrate()
+        shutil.rmtree(config.incoming_dir, ignore_errors=True)
         yield
+        job_runner.stop()
+        downloads.stop()
 
     # No interactive docs: they load scripts from a CDN.
     app = FastAPI(title="HandMeet", lifespan=lifespan, openapi_url=None)
     app.state.config = config
     app.state.database = database
+    app.state.engine = engine
+    app.state.models = model_store
+    app.state.jobs = job_runner
+    app.state.transcriber = Transcriber(config, database, engine, model_store, job_runner)
     app.add_middleware(LocalOnlyMiddleware, config=config)
     app.include_router(meetings.router)
     app.include_router(status.router)
+    app.include_router(models.router)
+    app.include_router(jobs.router)
+    app.include_router(transcription.router)
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     def unknown_api(path: str) -> None:

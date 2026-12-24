@@ -263,6 +263,8 @@ export interface WhisperModelInfo {
   speed: WhisperProcessingSpeed;
   status: ModelStatus;
   description?: string;
+  /** Web only: the server marks the model to start with. */
+  recommended?: boolean;
 }
 
 export type QuantizationType = 'FP32' | 'Int8';
@@ -368,11 +370,10 @@ export interface GroqModel {
 
 export interface ServerStatus {
   whisper: {
-    state: 'ready' | 'loading' | 'not_running';
-    port: number;
-    /** Downloaded model files, such as `ggml-small.bin`. */
+    /** The programs that read audio and transcribe. They come with the first model. */
+    engine_installed: boolean;
+    /** Models that are ready to use, such as `small`. */
     models: string[];
-    models_dir: string;
   };
   ollama: {
     state: 'ready' | 'no_model' | 'not_running' | 'not_installed';

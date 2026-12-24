@@ -5,13 +5,14 @@ import os
 import shutil
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
 
 from .config import Config
+from .engine import Engine
+from .models import ModelStore
 
 router = APIRouter()
 
@@ -41,22 +42,8 @@ def _get_json(port: int, path: str) -> tuple[int, Any] | None:
         return None
 
 
-def whisper_status(config: Config) -> dict[str, Any]:
-    models = sorted(path.name for path in config.whisper_models_dir.glob("ggml-*.bin"))
-    reply = _get_json(config.whisper_port, "/health")
-    health = reply[1].get("status") if reply and isinstance(reply[1], dict) else None
-    if health == "ok":
-        state = "ready"
-    elif health == "loading model":
-        state = "loading"
-    else:
-        state = "not_running"
-    return {
-        "state": state,
-        "port": config.whisper_port,
-        "models": models,
-        "models_dir": str(config.whisper_models_dir),
-    }
+def whisper_status(engine: Engine, models: ModelStore) -> dict[str, Any]:
+    return {"engine_installed": engine.installed(), "models": models.available()}
 
 
 def ollama_installed() -> bool:
@@ -103,11 +90,8 @@ def disk_status(config: Config) -> dict[str, Any]:
 @router.get("/api/status")
 def get_status(request: Request) -> dict[str, Any]:
     config: Config = request.app.state.config
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        whisper = pool.submit(whisper_status, config)
-        ollama = pool.submit(ollama_status, config)
-        return {
-            "whisper": whisper.result(),
-            "ollama": ollama.result(),
-            "disk": disk_status(config),
-        }
+    return {
+        "whisper": whisper_status(request.app.state.engine, request.app.state.models),
+        "ollama": ollama_status(config),
+        "disk": disk_status(config),
+    }

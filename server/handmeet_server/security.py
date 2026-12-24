@@ -1,9 +1,13 @@
+import re
+
 from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import Config
+
+_AUDIO_UPLOAD = re.compile(r"/api/import/[^/]+/audio")
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -44,7 +48,8 @@ class LocalOnlyMiddleware:
             await self.app(scope, receive, send)
             return
 
-        limit = self.config.max_body_bytes
+        is_audio = scope["method"] == "PUT" and _AUDIO_UPLOAD.fullmatch(scope["path"])
+        limit = self.config.max_audio_bytes if is_audio else self.config.max_body_bytes
         length = headers.get("content-length", "")
         if length.isdigit() and int(length) > limit:
             response = JSONResponse({"detail": "Request is too large"}, status_code=413)
