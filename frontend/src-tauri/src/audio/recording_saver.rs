@@ -53,7 +53,7 @@ pub struct RecordingSaver {
     meeting_name: Option<String>,
     metadata: Option<MeetingMetadata>,
     transcript_segments: Arc<Mutex<Vec<TranscriptSegment>>>,
-    is_saving: Arc<Mutex<bool>>,
+    accumulation_task: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl RecordingSaver {
@@ -64,7 +64,7 @@ impl RecordingSaver {
             meeting_name: None,
             metadata: None,
             transcript_segments: Arc::new(Mutex::new(Vec::new())),
-            is_saving: Arc::new(Mutex::new(false)),
+            accumulation_task: None,
         }
     }
 
@@ -171,25 +171,13 @@ impl RecordingSaver {
         }
 
         // Start accumulation task
-        let is_saving_clone = self.is_saving.clone();
         let incremental_saver_arc = self.incremental_saver.clone();
         let save_audio = auto_save;
 
-        tokio::spawn(async move {
+        self.accumulation_task = Some(tokio::spawn(async move {
             info!("Recording saver accumulation task started (save_audio: {})", save_audio);
 
             while let Some(chunk) = receiver.recv().await {
-                // Check if we should continue
-                let should_continue = if let Ok(is_saving) = is_saving_clone.lock() {
-                    *is_saving
-                } else {
-                    false
-                };
-
-                if !should_continue {
-                    break;
-                }
-
                 // Only process audio chunks if auto_save is enabled
                 if save_audio {
                     // Add chunk to incremental saver
@@ -208,11 +196,19 @@ impl RecordingSaver {
             }
 
             info!("Recording saver accumulation task ended");
-        });
+        }));
+    }
 
-        // Set saving flag
-        if let Ok(mut is_saving) = self.is_saving.lock() {
-            *is_saving = true;
+    /// Wait until every queued chunk has reached the incremental saver.
+    ///
+    /// Encoding a checkpoint can lag behind capture on a slow machine, so chunks
+    /// may still be queued when the user stops. The pipeline is stopped before
+    /// this runs, which closes the channel and lets the task drain and end.
+    async fn finish_accumulation(&mut self) {
+        if let Some(task) = self.accumulation_task.take() {
+            if let Err(e) = task.await {
+                error!("Recording saver accumulation task failed: {}", e);
+            }
         }
     }
 
@@ -355,13 +351,7 @@ impl RecordingSaver {
     ) -> Result<Option<String>, String> {
         info!("Stopping recording saver");
 
-        // Stop accumulation
-        if let Ok(mut is_saving) = self.is_saving.lock() {
-            *is_saving = false;
-        }
-
-        // Give time for final chunks
-        tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+        self.finish_accumulation().await;
 
         // Check if incremental saver exists (indicates auto_save was enabled)
         let should_save_audio = self.incremental_saver.is_some();
@@ -474,5 +464,43 @@ impl RecordingSaver {
 impl Default for RecordingSaver {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::recording_state::DeviceType;
+
+    #[tokio::test]
+    async fn stop_keeps_chunks_still_queued_for_the_saver() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp_dir.path().join(".checkpoints")).unwrap();
+        let incremental =
+            IncrementalAudioSaver::new(temp_dir.path().to_path_buf(), 48000).unwrap();
+
+        let mut saver = RecordingSaver::new();
+        saver.incremental_saver = Some(Arc::new(AsyncMutex::new(incremental)));
+        let (sender, receiver) = mpsc::unbounded_channel();
+        saver.start_accumulation(true, receiver);
+
+        // The test runtime is single threaded, so all of these are still queued
+        // when the stop begins. 6 s stays below the 30 s checkpoint threshold.
+        for i in 0..10u64 {
+            sender
+                .send(AudioChunk {
+                    data: vec![0.1; 28800],
+                    sample_rate: 48000,
+                    timestamp: i as f64 * 0.6,
+                    chunk_id: i,
+                    device_type: DeviceType::Microphone,
+                })
+                .unwrap();
+        }
+        drop(sender);
+        saver.finish_accumulation().await;
+
+        let incremental = saver.incremental_saver.as_ref().unwrap().lock().await;
+        assert_eq!(incremental.buffered_samples(), 288_000);
     }
 }
